@@ -65,6 +65,28 @@ public struct Catalogue: Sendable {
         }
     }
 
+    /// Looks up printings by the source's ID. IDs the catalogue doesn't have are left out.
+    public func cards(withIDs ids: [String]) async throws -> [String: CataloguedCard] {
+        let list = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        return try await database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                \(Self.columns), card.facts, card_set.released_at AS set_released_at
+                FROM json_each(?) AS wanted
+                JOIN printing ON printing.source = ? AND printing.source_id = wanted.value
+                JOIN card_set ON card_set.id = printing.set_id
+                JOIN card ON card.id = printing.card_id
+                """, arguments: [list, CatalogueImporter.source])
+            let decoder = JSONDecoder()
+            return try Dictionary(rows.map { row in
+                let facts: String = row["facts"]
+                return (row["source_id"], CataloguedCard(
+                    printing: Self.printing(row),
+                    facts: try decoder.decode(MagicFacts.self, from: Data(facts.utf8)),
+                    setReleasedAt: row["set_released_at"]))
+            }) { first, _ in first }
+        }
+    }
+
     private static let columns = """
         SELECT printing.*, card.source_id AS card_source_id, card.name AS card_name,
             card_set.code AS set_code, card_set.name AS set_name

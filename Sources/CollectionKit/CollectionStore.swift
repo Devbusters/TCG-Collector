@@ -4,6 +4,7 @@ import GRDB
 public enum CollectionError: LocalizedError, Equatable {
     case newerVersion
     case notEnoughCopies
+    case changedSince
 
     public var errorDescription: String? {
         switch self {
@@ -11,6 +12,8 @@ public enum CollectionError: LocalizedError, Equatable {
             "This collection was saved by a newer version of the app. Install the latest version to open it."
         case .notEnoughCopies:
             "Those copies are no longer in the collection."
+        case .changedSince:
+            "Those cards have changed since, so this can't be undone."
         }
     }
 }
@@ -92,6 +95,79 @@ public struct CollectionStore: Sendable {
         }
     }
 
+    /// Changes entries together: either all of them are saved or none.
+    ///
+    /// An entry that becomes identical to another joins it. One left without copies is deleted.
+    /// - Parameters:
+    ///   - copies: how many copies of each entry to change. The rest stay as they are.
+    ///     Leave it out to change them all.
+    public func edit(
+        _ ids: [Int64], copies: Int? = nil, _ change: (inout CollectionEntry) -> Void
+    ) throws -> CollectionEdit {
+        try database.write { db in
+            var edit = CollectionEdit()
+            for id in ids {
+                // An entry earlier in the list may already have joined this one.
+                guard let old = try Self.fetch(id, in: db) else {
+                    if edit.touched.contains(id) { continue }
+                    throw CollectionError.notEnoughCopies
+                }
+                var new = old
+                if let copies { new.quantity = min(copies, old.quantity) }
+                let moving = new.quantity
+                change(&new)
+                if new.details == old.details, new.notes == old.notes, new.quantity == moving {
+                    continue
+                }
+                edit.note(old)
+                if moving < old.quantity {
+                    try db.execute(
+                        sql: "UPDATE entry SET quantity = quantity - ? WHERE id = ?",
+                        arguments: [moving, id])
+                } else {
+                    try db.execute(sql: "DELETE FROM entry WHERE id = ?", arguments: [id])
+                }
+                guard new.quantity > 0 else { continue }
+
+                if var twin = try Self.twin(of: new, in: db) {
+                    edit.note(twin)
+                    twin.quantity += new.quantity
+                    twin.addedAt = min(twin.addedAt, new.addedAt)
+                    if !new.notes.isEmpty, !twin.notes.contains(new.notes) {
+                        twin.notes = [twin.notes, new.notes].filter { !$0.isEmpty }
+                            .joined(separator: "\n")
+                    }
+                    try db.execute(sql: "DELETE FROM entry WHERE id = ?", arguments: [twin.id])
+                    try Self.insert(twin, id: twin.id, in: db)
+                } else {
+                    let isWhole = moving == old.quantity
+                    try Self.insert(new, id: isWhole ? id : nil, in: db)
+                    edit.touched.insert(isWhole ? id : db.lastInsertedRowID)
+                }
+            }
+            edit.after = try edit.touched.sorted().compactMap { try Self.fetch($0, in: db) }
+            return edit
+        }
+    }
+
+    /// Puts entries back as they were before an edit. Refuses if they have changed since,
+    /// rather than losing the later change.
+    public func undo(_ edit: CollectionEdit) throws {
+        try database.write { db in
+            let now = try edit.touched.sorted().compactMap { try Self.fetch($0, in: db) }
+            guard now == edit.after else { throw CollectionError.changedSince }
+            for id in edit.touched {
+                try db.execute(sql: "DELETE FROM entry WHERE id = ?", arguments: [id])
+            }
+            for entry in edit.before {
+                guard try Self.twin(of: entry, in: db) == nil else {
+                    throw CollectionError.changedSince
+                }
+                try Self.insert(entry, id: entry.id, in: db)
+            }
+        }
+    }
+
     /// How many copies of each printing there are, by the source's ID, whatever their details.
     public func quantities(game: String, source: String) throws -> [String: Int] {
         try database.read { db in
@@ -104,6 +180,36 @@ public struct CollectionStore: Sendable {
     }
 
     // MARK: - Steps shared by the changes above
+
+    private static func fetch(_ id: Int64, in db: Database) throws -> CollectionEntry? {
+        try Row.fetchOne(db, sql: "SELECT * FROM entry WHERE id = ?", arguments: [id]).map(entry)
+    }
+
+    /// Another entry for the same printing with the same details.
+    private static func twin(
+        of entry: CollectionEntry, in db: Database
+    ) throws -> CollectionEntry? {
+        try Row.fetchOne(db, sql: """
+            SELECT * FROM entry WHERE game = ? AND source = ? AND source_id = ?
+                AND finish = ? AND condition = ? AND language = ?
+            """, arguments: [
+                entry.card.game, entry.card.source, entry.card.sourceID,
+                entry.details.finish, entry.details.condition, entry.details.language,
+            ]).map(Self.entry)
+    }
+
+    private static func insert(_ entry: CollectionEntry, id: Int64?, in db: Database) throws {
+        try db.execute(sql: """
+            INSERT INTO entry (id, game, source, source_id, card_name, set_code, set_name,
+                collector_number, finish, condition, language, quantity, added_at, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, arguments: [
+                id, entry.card.game, entry.card.source, entry.card.sourceID, entry.card.name,
+                entry.card.setCode, entry.card.setName, entry.card.collectorNumber,
+                entry.details.finish, entry.details.condition, entry.details.language,
+                entry.quantity, entry.addedAt, entry.notes,
+            ])
+    }
 
     private static func add(
         _ card: CardReference, _ details: CopyDetails, count: Int, date: Date, in db: Database

@@ -47,3 +47,18 @@ public struct CollectionEntry: Identifiable, Sendable, Equatable {
     public var addedAt: Date
     public var notes: String
 }
+
+/// What an edit changed, so it can be undone.
+public struct CollectionEdit: Sendable, Equatable {
+    var before: [CollectionEntry] = []
+    var after: [CollectionEntry] = []
+    var touched: Set<Int64> = []
+
+    public var isEmpty: Bool { touched.isEmpty }
+    public func touches(_ id: Int64) -> Bool { touched.contains(id) }
+
+    /// Keeps how an entry was before this edit first changed it.
+    mutating func note(_ entry: CollectionEntry) {
+        if touched.insert(entry.id).inserted { before.append(entry) }
+    }
+}

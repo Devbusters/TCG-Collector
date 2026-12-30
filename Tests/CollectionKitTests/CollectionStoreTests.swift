@@ -10,6 +10,9 @@ import Testing
     let bolt = CardReference(
         game: "magic", source: "scryfall", sourceID: "bolt", name: "Lightning Bolt",
         setCode: "lea", setName: "Alpha", collectorNumber: "161")
+    let helix = CardReference(
+        game: "magic", source: "scryfall", sourceID: "helix", name: "Lightning Helix",
+        setCode: "rav", setName: "Ravnica", collectorNumber: "213")
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
@@ -48,6 +51,82 @@ import Testing
         // Changing it back joins the others again.
         try store.change(of: changed.id, to: nearMint)
         #expect(try store.entries().map(\.quantity) == [3])
+    }
+
+    @Test func editsSeveralEntriesAndUndoes() throws {
+        let store = try CollectionStore(folder: folder)
+        let first = try store.add(bolt, nearMint, count: 2)
+        let second = try store.add(helix, foil)
+        let before = try store.entries()
+
+        let edit = try store.edit([first.id, second.id]) { $0.details.condition = "EX" }
+        #expect(try store.entries().map(\.id) == [first.id, second.id])
+        #expect(try store.entries().map(\.details.condition) == ["EX", "EX"])
+        try store.undo(edit)
+        #expect(try store.entries() == before)
+    }
+
+    @Test func joinsEntriesThatBecomeIdentical() throws {
+        let store = try CollectionStore(folder: folder)
+        let plain = try store.add(bolt, nearMint, count: 2)
+        let shiny = try store.add(bolt, foil)
+        _ = try store.edit([plain.id]) { $0.notes = "from Ana" }
+        _ = try store.edit([shiny.id]) { $0.notes = "signed" }
+        let before = try store.entries()
+
+        // Both are in the list, and the first joins the second.
+        let edit = try store.edit([plain.id, shiny.id]) { $0.details.finish = "foil" }
+        let joined = try #require(try store.entries().first)
+        #expect(try store.entries().count == 1)
+        #expect(joined.quantity == 3 && joined.notes == "signed\nfrom Ana")
+        try store.undo(edit)
+        #expect(try store.entries() == before)
+    }
+
+    @Test func editsOneCopyOfSeveral() throws {
+        let store = try CollectionStore(folder: folder)
+        let entry = try store.add(bolt, nearMint, count: 3)
+        let before = try store.entries()
+        let edit = try store.edit([entry.id], copies: 1) { $0.details.finish = "foil" }
+        #expect(try store.entries().map(\.quantity) == [2, 1])
+        try store.undo(edit)
+        #expect(try store.entries() == before)
+    }
+
+    @Test func deletesEntriesWithNoCopiesLeft() throws {
+        let store = try CollectionStore(folder: folder)
+        let ids = [try store.add(bolt, nearMint).id, try store.add(helix, foil, count: 4).id]
+        let before = try store.entries()
+        let edit = try store.edit(ids) { $0.quantity = 0 }
+        #expect(try store.entries().isEmpty)
+        try store.undo(edit)
+        #expect(try store.entries() == before)
+        #expect(try store.edit(ids) { $0.details.language = "en" }.isEmpty)
+    }
+
+    @Test func undoNeverLosesLaterChanges() throws {
+        let store = try CollectionStore(folder: folder)
+        let entry = try store.add(bolt, nearMint)
+        let edit = try store.edit([entry.id]) { $0.details.condition = "EX" }
+        // Another near mint copy arrives, so the old entry can't simply come back.
+        try store.add(bolt, nearMint)
+        let later = try store.entries()
+        #expect(throws: CollectionError.changedSince) { try store.undo(edit) }
+        #expect(try store.entries() == later)
+        // Nor if the edited entry itself has changed.
+        try store.add(bolt, CopyDetails(finish: "nonfoil", condition: "EX", language: "en"))
+        #expect(throws: CollectionError.changedSince) { try store.undo(edit) }
+        #expect(try store.entries().map(\.quantity) == [2, 1])
+    }
+
+    @Test func savesAllOfAnEditOrNone() throws {
+        let store = try CollectionStore(folder: folder)
+        let entry = try store.add(bolt, nearMint)
+        let before = try store.entries()
+        #expect(throws: CollectionError.notEnoughCopies) {
+            try store.edit([entry.id, 999]) { $0.quantity = 0 }
+        }
+        #expect(try store.entries() == before)
     }
 
     @Test func countsCopiesOfEachPrinting() throws {

@@ -1,0 +1,252 @@
+import CatalogueKit
+import CollectionKit
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class CollectionModel {
+    struct Totals: Equatable {
+        var cards = 0
+        var printings = 0
+
+        init(_ items: [CollectionItem]) {
+            cards = items.reduce(0) { $0 + $1.quantity }
+            printings = Set(items.map(\.entry.card.sourceID)).count
+        }
+    }
+
+    let catalogue: Catalogue
+    let session: CollectionSession
+    var game: Game { session.game }
+
+    // MARK: What to show
+
+    var searchText = "" { didSet { if searchText != oldValue { arrange() } } }
+    var filters = CollectionFilters() { didSet { if filters != oldValue { arrange() } } }
+    var sortOrder = [KeyPathComparator(\CollectionItem.addedAt, order: .reverse)] {
+        didSet { if sortOrder != oldValue { arrange() } }
+    }
+    var showsTable = false
+
+    private(set) var items: [CollectionItem] = []
+    /// The items that match the search and filters, in order.
+    private(set) var visible: [CollectionItem] = []
+    private(set) var totals = Totals([])
+    private(set) var visibleTotals = Totals([])
+    /// Sets with cards in the collection, by name.
+    private(set) var ownedSets: [(code: String, name: String)] = []
+    private(set) var hasLoaded = false
+
+    // MARK: Editing
+
+    var selection: Set<Int64> = [] {
+        didSet { if selection != oldValue { commitNotes() } }
+    }
+    private(set) var message: AddCardsModel.Message?
+
+    private var edits: [(name: String, edit: CollectionEdit)] = []
+    private var notesDraft: (id: Int64, text: String)?
+    private var knownCards: [String: CataloguedCard] = [:]
+    private var loadedRevision: Int?
+    /// Where a range selection starts.
+    private var anchor: Int64?
+
+    init(catalogue: Catalogue, session: CollectionSession) {
+        self.catalogue = catalogue
+        self.session = session
+    }
+
+    // MARK: - Loading
+
+    /// Reads the collection again if anything changed since the last time.
+    func refresh() async {
+        guard loadedRevision != session.revision else { return }
+        do {
+            // Look new cards up first. After that, nothing here waits, so what's shown always
+            // matches what's saved.
+            let missing = Set(try session.entries().map(\.card.sourceID))
+                .filter { knownCards[$0] == nil }
+            if !missing.isEmpty {
+                let found = try await catalogue.cards(withIDs: Array(missing))
+                knownCards.merge(found) { _, new in new }
+            }
+            try load()
+        } catch {
+            message = .init(text: error.localizedDescription, isProblem: true)
+        }
+        hasLoaded = true
+    }
+
+    private func load() throws {
+        loadedRevision = session.revision
+        items = try session.entries().map {
+            CollectionItem(entry: $0, card: knownCards[$0.card.sourceID], game: game)
+        }
+        totals = Totals(items)
+        ownedSets = Dictionary(items.map { ($0.entry.card.setCode, $0.entry.card.setName) }) { first, _ in first }
+            .map { (code: $0.key, name: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if let code = filters.setCode, !ownedSets.contains(where: { $0.code == code }) {
+            filters.setCode = nil
+        }
+        arrange()
+    }
+
+    private func arrange() {
+        let words = CollectionItem.searchWords(searchText)
+        // Ties are broken by set and number, so the order never looks random.
+        visible = items.filter { filters.matches($0) && $0.matches(words) }
+            .sorted(using: sortOrder + [KeyPathComparator(\.setAndNumber, comparator: String.StandardComparator.lexical), KeyPathComparator(\.id)])
+        visibleTotals = Totals(visible)
+        // Editing something that can't be seen would be a nasty surprise.
+        let shown = Set(visible.map(\.id))
+        if !selection.isSubset(of: shown) { selection.formIntersection(shown) }
+    }
+
+    var isFiltered: Bool {
+        filters != CollectionFilters() || !CollectionItem.searchWords(searchText).isEmpty
+    }
+
+    func showAll() {
+        filters = CollectionFilters()
+        searchText = ""
+    }
+
+    // MARK: - Selecting
+
+    var selected: [CollectionItem] { visible.filter { selection.contains($0.id) } }
+
+    enum Click { case only, toggle, range }
+
+    func select(_ item: CollectionItem, _ click: Click) {
+        switch click {
+        case .only:
+            selection = [item.id]
+            anchor = item.id
+        case .toggle:
+            selection.formSymmetricDifference([item.id])
+            anchor = item.id
+        case .range:
+            guard let start = visible.firstIndex(where: { $0.id == anchor }),
+                  let end = visible.firstIndex(where: { $0.id == item.id })
+            else { return select(item, .only) }
+            selection = Set(visible[min(start, end)...max(start, end)].map(\.id))
+        }
+    }
+
+    func selectAll() { selection = Set(visible.map(\.id)) }
+
+    // MARK: - Editing
+
+    func setCondition(_ condition: String, copies: Int? = nil) {
+        edit("Condition Change", copies: copies) { entry, _ in entry.details.condition = condition }
+    }
+
+    func setLanguage(_ language: String, copies: Int? = nil) {
+        edit("Language Change", copies: copies) { entry, _ in entry.details.language = language }
+    }
+
+    /// Leaves out cards that don't come in this finish, and says how many.
+    func setFinish(_ finish: String, copies: Int? = nil) {
+        let unavailable = selected.filter { !comes($0, in: finish) }
+        edit("Finish Change", copies: copies) { entry, item in
+            if self.comes(item, in: finish) { entry.details.finish = finish }
+        }
+        if !unavailable.isEmpty, message?.isProblem != true {
+            let name = game.name(ofFinish: finish).lowercased()
+            message = .init(text: unavailable.count == 1
+                ? "\(unavailable[0].name) has no \(name) version, so it wasn't changed."
+                : "\(unavailable.count) entries have no \(name) version, so they weren't changed.",
+                isProblem: true)
+        }
+    }
+
+    func setQuantity(_ quantity: Int) {
+        guard quantity > 0 else { return }
+        edit("Quantity Change") { entry, _ in entry.quantity = quantity }
+    }
+
+    func removeSelected() {
+        edit("Removal") { entry, _ in entry.quantity = 0 }
+    }
+
+    private func comes(_ item: CollectionItem, in finish: String) -> Bool {
+        // Without catalogue data, trust the person holding the card.
+        item.card?.printing.finishes.contains(finish) ?? true
+    }
+
+    private func edit(
+        _ name: String, copies: Int? = nil,
+        _ change: (inout CollectionEntry, CollectionItem) -> Void
+    ) {
+        commitNotes()
+        let targets = selected
+        guard !targets.isEmpty else { return }
+        apply(name, to: targets, copies: copies, change)
+    }
+
+    private func apply(
+        _ name: String, to targets: [CollectionItem], copies: Int? = nil,
+        _ change: (inout CollectionEntry, CollectionItem) -> Void
+    ) {
+        let byID = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0) })
+        let printings = Set(targets.map(\.entry.card.sourceID))
+        do {
+            message = nil
+            let edit = try session.save { store in
+                try store.edit(targets.map(\.id), copies: copies) { entry in
+                    // Copies that joined an entry earlier in this edit are already done.
+                    if let item = byID[entry.id] { change(&entry, item) }
+                }
+            }
+            guard !edit.isEmpty else { return }
+            edits.append((name, edit))
+            let old = selection
+            try load()
+            // If the selected entries joined others, select those instead.
+            if selection.count < old.count {
+                selection.formUnion(visible.filter {
+                    edit.touches($0.id) && printings.contains($0.entry.card.sourceID)
+                }.map(\.id))
+            }
+        } catch {
+            message = .init(text: "Not saved: \(error.localizedDescription)", isProblem: true)
+        }
+    }
+
+    // MARK: - Notes
+
+    /// Notes are saved when the typing is done, not at each key.
+    func notes(for item: CollectionItem) -> String {
+        notesDraft?.id == item.id ? notesDraft!.text : item.entry.notes
+    }
+
+    func draftNotes(_ text: String, for item: CollectionItem) {
+        if notesDraft?.id != item.id { commitNotes() }
+        notesDraft = (item.id, text)
+    }
+
+    func commitNotes() {
+        guard let draft = notesDraft else { return }
+        notesDraft = nil
+        guard let item = items.first(where: { $0.id == draft.id }),
+              item.entry.notes != draft.text else { return }
+        apply("Notes Change", to: [item]) { entry, _ in entry.notes = draft.text }
+    }
+
+    // MARK: - Undo
+
+    var undoName: String? { edits.last?.name }
+
+    func undo() {
+        commitNotes()
+        guard let last = edits.popLast() else { return }
+        do {
+            try session.save { try $0.undo(last.edit) }
+            try load()
+            message = .init(text: "Undid the \(last.name.lowercased()).")
+        } catch {
+            message = .init(text: error.localizedDescription, isProblem: true)
+        }
+    }
+}

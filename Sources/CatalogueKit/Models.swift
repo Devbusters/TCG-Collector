@@ -29,6 +29,13 @@ public struct Printing: Identifiable, Sendable, Equatable {
     public var images: [PrintingImage]
 }
 
+/// A printing with the facts needed to sort and filter a collection.
+public struct CataloguedCard: Sendable, Equatable {
+    public var printing: Printing
+    public var facts: MagicFacts
+    public var setReleasedAt: String
+}
+
 public struct SearchResults: Sendable, Equatable {
     public var printings: [Printing] = []
     /// Whether the first printing is what was asked for. False when nothing was typed, or when a

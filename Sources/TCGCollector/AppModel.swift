@@ -3,14 +3,14 @@ import CollectionKit
 import Foundation
 import Observation
 
-/// Gets the catalogue and collection ready, then hands over to the add screen.
+/// Gets the catalogue and collection ready, then hands over to the workspace.
 @MainActor @Observable
 final class AppModel {
     enum State {
         case opening
         case missingCatalogue
         case updating(CatalogueStore.Progress)
-        case ready(AddCardsModel)
+        case ready(Workspace)
         case failed(String)
     }
 
@@ -18,8 +18,8 @@ final class AppModel {
     private(set) var downloadError: String?
     let images: ImageStore
 
-    var addCards: AddCardsModel? {
-        if case .ready(let model) = state { model } else { nil }
+    var workspace: Workspace? {
+        if case .ready(let workspace) = state { workspace } else { nil }
     }
 
     private let folder: URL
@@ -71,11 +71,11 @@ final class AppModel {
 
     private func use(_ catalogue: Catalogue) async {
         do {
-            let collection = try CollectionStore(folder: folder)
-            let model = AddCardsModel(
-                catalogue: catalogue, collection: collection, sets: try await catalogue.sets())
-            model.backUpNow()
-            state = .ready(model)
+            let workspace = try Workspace(
+                catalogue: catalogue, store: try CollectionStore(folder: folder),
+                sets: try await catalogue.sets())
+            workspace.session.backUpNow()
+            state = .ready(workspace)
         } catch {
             state = .failed("""
                 \(error.localizedDescription)

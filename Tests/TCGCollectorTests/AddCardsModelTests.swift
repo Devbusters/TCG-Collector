@@ -170,7 +170,7 @@ final class MemorySettings: UserDefaults {
         try SampleCards.write(to: download)
         let catalogue = try await store.replace(with: download, sourceDate: .now)
         return AddCardsModel(
-            catalogue: catalogue, collection: try CollectionStore(folder: folder),
+            catalogue: catalogue, session: try CollectionSession(store: CollectionStore(folder: folder)),
             sets: try await catalogue.sets(), settings: settings)
     }
 
