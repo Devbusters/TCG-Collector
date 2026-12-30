@@ -68,22 +68,52 @@ public struct Catalogue: Sendable {
     /// Looks up printings by the source's ID. IDs the catalogue doesn't have are left out.
     public func cards(withIDs ids: [String]) async throws -> [String: CataloguedCard] {
         let list = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
-        return try await database.read { db in
-            let rows = try Row.fetchAll(db, sql: """
+        let cards = try await cards(from: """
+            json_each(?) AS wanted
+            JOIN printing ON printing.source = '\(CatalogueImporter.source)'
+                AND printing.source_id = wanted.value
+            """, argument: list)
+        return Dictionary(cards.map { ($0.printing.id, $0) }) { first, _ in first }
+    }
+
+    /// Every printing of a card, newest first.
+    public func printings(ofCard cardID: String) async throws -> [CataloguedCard] {
+        try await cards(from: """
+            (SELECT id FROM card WHERE source_id = ?) AS wanted
+            JOIN printing ON printing.card_id = wanted.id
+            """, argument: cardID)
+            .sorted {
+                ($1.printing.releasedAt, $0.printing.setCode) < ($0.printing.releasedAt, $1.printing.setCode)
+            }
+    }
+
+    /// - Parameter tables: where to find the printings. It has one argument.
+    private func cards(from tables: String, argument: String) async throws -> [CataloguedCard] {
+        try await database.read { db in
+            var prices: [Int64: [Price]] = [:]
+            let priceRows = try Row.fetchCursor(db, sql: """
+                SELECT price.printing_id, price.finish, price.currency, price.cents
+                FROM \(tables)
+                JOIN price ON price.printing_id = printing.id
+                """, arguments: [argument])
+            while let row = try priceRows.next() {
+                prices[row["printing_id"], default: []].append(
+                    Price(finish: row["finish"], currency: row["currency"], cents: row["cents"]))
+            }
+            let decoder = JSONDecoder()
+            return try Row.fetchAll(db, sql: """
                 \(Self.columns), card.facts, card_set.released_at AS set_released_at
-                FROM json_each(?) AS wanted
-                JOIN printing ON printing.source = ? AND printing.source_id = wanted.value
+                FROM \(tables)
                 JOIN card_set ON card_set.id = printing.set_id
                 JOIN card ON card.id = printing.card_id
-                """, arguments: [list, CatalogueImporter.source])
-            let decoder = JSONDecoder()
-            return try Dictionary(rows.map { row in
-                let facts: String = row["facts"]
-                return (row["source_id"], CataloguedCard(
-                    printing: Self.printing(row),
-                    facts: try decoder.decode(MagicFacts.self, from: Data(facts.utf8)),
-                    setReleasedAt: row["set_released_at"]))
-            }) { first, _ in first }
+                """, arguments: [argument]).map { row in
+                    let facts: String = row["facts"]
+                    return CataloguedCard(
+                        printing: Self.printing(row),
+                        facts: try decoder.decode(MagicFacts.self, from: Data(facts.utf8)),
+                        setReleasedAt: row["set_released_at"],
+                        prices: prices[row["id"]] ?? [])
+                }
         }
     }
 

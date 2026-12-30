@@ -8,10 +8,15 @@ final class CollectionModel {
     struct Totals: Equatable {
         var cards = 0
         var printings = 0
+        /// In cents. Leaves out cards without a price, which are counted in `unpriced`.
+        var value = 0
+        var unpriced = 0
 
         init(_ items: [CollectionItem]) {
             cards = items.reduce(0) { $0 + $1.quantity }
             printings = Set(items.map(\.entry.card.sourceID)).count
+            value = items.reduce(0) { $0 + ($1.price ?? 0) * $1.quantity }
+            unpriced = items.reduce(0) { $0 + ($1.price == nil ? $1.quantity : 0) }
         }
     }
 
@@ -48,6 +53,7 @@ final class CollectionModel {
     private var notesDraft: (id: Int64, text: String)?
     private var knownCards: [String: CataloguedCard] = [:]
     private var loadedRevision: Int?
+    private var loadedCurrency: Currency?
     /// Where a range selection starts.
     private var anchor: Int64?
 
@@ -58,9 +64,9 @@ final class CollectionModel {
 
     // MARK: - Loading
 
-    /// Reads the collection again if anything changed since the last time.
+    /// Reads the collection again if it or the currency changed since the last time.
     func refresh() async {
-        guard loadedRevision != session.revision else { return }
+        guard loadedRevision != session.revision || loadedCurrency != session.currency else { return }
         do {
             // Look new cards up first. After that, nothing here waits, so what's shown always
             // matches what's saved.
@@ -79,8 +85,10 @@ final class CollectionModel {
 
     private func load() throws {
         loadedRevision = session.revision
+        loadedCurrency = session.currency
         items = try session.entries().map {
-            CollectionItem(entry: $0, card: knownCards[$0.card.sourceID], game: game)
+            CollectionItem(entry: $0, card: knownCards[$0.card.sourceID], game: game,
+                           currency: session.currency)
         }
         totals = Totals(items)
         ownedSets = Dictionary(items.map { ($0.entry.card.setCode, $0.entry.card.setName) }) { first, _ in first }

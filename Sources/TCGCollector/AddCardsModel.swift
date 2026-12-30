@@ -140,6 +140,11 @@ final class AddCardsModel {
         if results.indices.contains(target) { self.selection = target }
     }
 
+    var selectedPrinting: Printing? {
+        guard let selection, results.indices.contains(selection) else { return nil }
+        return results[selection]
+    }
+
     func select(_ printing: Printing) {
         selection = results.firstIndex { $0.id == printing.id }
     }

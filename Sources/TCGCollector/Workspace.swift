@@ -18,15 +18,31 @@ final class Workspace {
     let session: CollectionSession
     let addCards: AddCardsModel
     let collection: CollectionModel
+    /// The card whose details are open, if any.
+    var detail: CardDetailModel?
+    private let catalogue: Catalogue
 
     init(
         catalogue: Catalogue, store: CollectionStore, sets: [CardSet],
         settings: UserDefaults = .standard
     ) throws {
-        session = try CollectionSession(store: store)
+        self.catalogue = catalogue
+        session = try CollectionSession(store: store, settings: settings)
         addCards = AddCardsModel(
             catalogue: catalogue, session: session, sets: sets, settings: settings)
         collection = CollectionModel(catalogue: catalogue, session: session)
+    }
+
+    func showDetails(of printing: Printing) {
+        collection.commitNotes()
+        detail = CardDetailModel(printing: printing, catalogue: catalogue, session: session)
+    }
+
+    /// Opens the details of the selected card on either screen.
+    func showSelectedDetails() {
+        let printing = screen == .add
+            ? addCards.selectedPrinting : collection.selected.first?.card?.printing
+        if let printing { showDetails(of: printing) }
     }
 
     func undo() {

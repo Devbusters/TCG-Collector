@@ -15,15 +15,19 @@ struct CollectionItem: Identifiable, Equatable {
     var finish: String
     var language: String
     var rarityRank: Int
+    /// What one copy sells for, in cents of the chosen currency.
+    var price: Int?
     fileprivate var searchable: String
 
     var id: Int64 { entry.id }
     var quantity: Int { entry.quantity }
     var addedAt: Date { entry.addedAt }
+    /// Puts cards without a price below the cheapest.
+    var priceRank: Int { price ?? -1 }
 
     static let rarities = ["common", "uncommon", "rare", "mythic", "special", "bonus"]
 
-    init(entry: CollectionEntry, card: CataloguedCard?, game: Game) {
+    init(entry: CollectionEntry, card: CataloguedCard?, game: Game, currency: Currency) {
         self.entry = entry
         self.card = card
         name = entry.card.name
@@ -35,6 +39,7 @@ struct CollectionItem: Identifiable, Equatable {
         finish = game.name(ofFinish: entry.details.finish)
         language = game.name(ofLanguage: entry.details.language)
         rarityRank = Self.rarities.firstIndex(of: card?.printing.rarity ?? "") ?? .max
+        price = card?.price(finish: entry.details.finish, currency: currency.rawValue)
         searchable = Self.plain([
             entry.card.name, entry.card.setName, entry.card.setCode,
             entry.card.collectorNumber, card?.facts.type ?? "", entry.notes,

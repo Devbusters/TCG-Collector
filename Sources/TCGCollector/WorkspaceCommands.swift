@@ -9,7 +9,10 @@ import SwiftUI
 struct WorkspaceCommands: Commands {
     var app: AppModel
 
-    private var workspace: Workspace? { app.workspace }
+    /// Nil while a card's details are open, because they cover the cards the menus change.
+    private var workspace: Workspace? {
+        app.workspace?.detail == nil ? app.workspace : nil
+    }
 
     /// Nil on other screens, so their shortcuts can't change cards that aren't in view.
     private var adding: AddCardsModel? {
@@ -23,6 +26,7 @@ struct WorkspaceCommands: Commands {
         CommandGroup(before: .toolbar) {
             Button("Add Cards") { workspace?.screen = .add }.keyboardShortcut("n")
             Button("Collection") { workspace?.screen = .collection }.keyboardShortcut("b")
+            Button("Card Details") { workspace?.showSelectedDetails() }.keyboardShortcut("i")
             Divider()
         }
         CommandMenu("New Cards") {

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct AddCardsView: View {
     @Bindable var model: AddCardsModel
+    var showDetails: (Printing) -> Void
 
     var body: some View {
         HSplitView {
@@ -15,7 +16,7 @@ struct AddCardsView: View {
                 }
                 .padding()
                 Divider()
-                ResultsGrid(model: model)
+                ResultsGrid(model: model, showDetails: showDetails)
                 Divider()
                 Text("\(model.catalogue.info.printingCount) printings. Card data from Scryfall, \(model.catalogue.info.sourceDate, format: .dateTime.day().month().year()).")
                     .font(.footnote)
@@ -155,6 +156,7 @@ private struct SetPicker: View {
 
 private struct ResultsGrid: View {
     var model: AddCardsModel
+    var showDetails: (Printing) -> Void
 
     private static let spacing: CGFloat = 12
     private static let cardWidth: CGFloat = 150
@@ -182,6 +184,10 @@ private struct ResultsGrid: View {
                     ) {
                         ForEach(Array(model.results.enumerated()), id: \.element.id) { index, printing in
                             ResultCell(model: model, printing: printing, isSelected: index == model.selection)
+                                .contextMenu {
+                                    Button("Add to Collection") { model.add(printing) }
+                                    Button("Card Details") { showDetails(printing) }
+                                }
                         }
                     }
                     .padding(Self.spacing)

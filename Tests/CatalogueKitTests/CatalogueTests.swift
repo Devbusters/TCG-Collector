@@ -69,6 +69,18 @@ import Samples
         #expect(try await !catalogue.search("zzz").firstIsMatch)
     }
 
+    @Test func looksUpPricesAndPrintings() async throws {
+        let catalogue = try await sample()
+        let bolt = try #require(try await catalogue.cards(withIDs: ["lea-161", "gone"])["lea-161"])
+        #expect(bolt.price(finish: "nonfoil", currency: "EUR") == 37546)
+        #expect(bolt.price(finish: "nonfoil", currency: "USD") == 63000)
+        #expect(bolt.price(finish: "foil", currency: "EUR") == nil)
+
+        let all = try await catalogue.printings(ofCard: bolt.printing.cardID)
+        #expect(all.map(\.printing.setCode) == ["m10", "lea"])
+        #expect(all[0].prices.isEmpty && all[1] == bolt)
+    }
+
     @Test func listsSetsNewestFirst() async throws {
         let sets = try await sample().sets()
         #expect(sets.first?.code == "iko" || sets.first?.code == "tst")

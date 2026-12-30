@@ -1,9 +1,11 @@
+import CatalogueKit
 import CollectionKit
 import SwiftUI
 
 /// Shows the selected cards and changes them, one or many at once.
 struct CollectionInspector: View {
     var model: CollectionModel
+    var showDetails: (Printing) -> Void
     @State private var changesOneCopy = false
     @State private var isConfirming = false
 
@@ -71,11 +73,25 @@ struct CollectionInspector: View {
             Text(card.name).font(.headline)
             Text("\(card.setName), \(card.setCode.uppercased()) \(card.collectorNumber)")
                 .foregroundStyle(.secondary)
+            Text(price(items[0]))
+            if let printing = items[0].card?.printing {
+                Button("Card Details") { showDetails(printing) }.help("⌘I")
+            }
         } else {
             let totals = CollectionModel.Totals(items)
             Text("\(totals.cards) cards selected").font(.headline)
+            Text(totals.unpriced == 0
+                 ? "Worth \(model.session.currency.format(totals.value) as String)"
+                 : "Worth \(model.session.currency.format(totals.value) as String), plus \(totals.unpriced) without a price")
             Text("Changes apply to all of them.").foregroundStyle(.secondary)
         }
+    }
+
+    private func price(_ item: CollectionItem) -> String {
+        let currency = model.session.currency
+        guard let price = item.price else { return "No price" }
+        return item.quantity == 1 ? currency.format(price)
+            : "\(currency.format(price) as String) each, \(currency.format(price * item.quantity) as String) in all"
     }
 
     /// Only finishes that at least one of the cards comes in.

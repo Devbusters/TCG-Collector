@@ -29,11 +29,25 @@ public struct Printing: Identifiable, Sendable, Equatable {
     public var images: [PrintingImage]
 }
 
-/// A printing with the facts needed to sort and filter a collection.
-public struct CataloguedCard: Sendable, Equatable {
+/// What one copy of a printing sells for, whatever its condition or language.
+public struct Price: Sendable, Equatable {
+    public var finish: String
+    public var currency: String
+    public var cents: Int
+}
+
+/// A printing with everything the catalogue knows about it.
+public struct CataloguedCard: Identifiable, Sendable, Equatable {
+    public var id: String { printing.id }
     public var printing: Printing
     public var facts: MagicFacts
     public var setReleasedAt: String
+    public var prices: [Price]
+
+    /// In cents, or nil if there's no price for this finish in this currency.
+    public func price(finish: String, currency: String) -> Int? {
+        prices.first { $0.finish == finish && $0.currency == currency }?.cents
+    }
 }
 
 public struct SearchResults: Sendable, Equatable {

@@ -1,0 +1,124 @@
+import CatalogueKit
+import CollectionKit
+import SwiftUI
+
+struct CardDetailView: View {
+    @Bindable var model: CardDetailModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 20) {
+                images
+                VStack(alignment: .leading, spacing: 14) {
+                    heading
+                    prices
+                    owned
+                    Divider()
+                    printings
+                }
+                .frame(width: 400)
+            }
+            .padding(20)
+            Divider()
+            HStack {
+                Text("Prices are estimates from Scryfall, \(model.priceDate, format: .dateTime.day().month().year()). They don't allow for condition or language.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding()
+        }
+        .frame(height: 640)
+        .task { await model.load() }
+    }
+
+    private var images: some View {
+        let faces = max(1, model.printing.images.count)
+        return HStack(spacing: 12) {
+            ForEach(0..<faces, id: \.self) { face in
+                CardImage(printing: model.printing, face: face, isLarge: true)
+                    .frame(width: faces == 1 ? 390 : 290)
+            }
+        }
+    }
+
+    private var heading: some View {
+        let printing = model.printing
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(model.name).font(.title2.bold())
+            if let type = model.current?.facts.type { Text(type) }
+            Text("\(printing.setName), \(printing.setCode.uppercased()) \(printing.collectorNumber)")
+            Text([printing.rarity.capitalized, printing.artist.map { "Art by \($0)" }]
+                .compactMap { $0 }.joined(separator: ". "))
+                .foregroundStyle(.secondary)
+        }
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder private var prices: some View {
+        if let card = model.current {
+            let currency = model.session.currency
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                ForEach(model.session.game.finishes.filter { card.printing.finishes.contains($0.id) }) { finish in
+                    let price = card.price(finish: finish.id, currency: currency.rawValue)
+                    GridRow {
+                        Text(finish.name)
+                        Text(currency.format(price))
+                            .font(.title3.monospacedDigit().weight(price == nil ? .regular : .semibold))
+                            .foregroundStyle(price == nil ? .secondary : .primary)
+                    }
+                }
+            }
+        } else if let problem = model.problem {
+            Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+
+    private var owned: some View {
+        let entries = model.entries
+        let game = model.session.game
+        return VStack(alignment: .leading, spacing: 3) {
+            if entries.isEmpty {
+                Text("You don't own this printing.").foregroundStyle(.secondary)
+            }
+            ForEach(entries) { entry in
+                Text("You own \(entry.quantity): \(game.name(ofCondition: entry.details.condition)), \(game.name(ofLanguage: entry.details.language)), \(game.name(ofFinish: entry.details.finish))")
+            }
+        }
+    }
+
+    private var printings: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(model.printings.isEmpty ? "Printings" : model.printings.count == 1 ? "Only printing"
+                 : "\(model.printings.count) printings, \(model.ownedOfAll) owned")
+                .font(.headline)
+            ScrollViewReader { scroll in
+                List(model.printings, selection: $model.selection) { card in
+                    let owned = model.owned(card.printing)
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(card.printing.setName).lineLimit(1)
+                            Text("\(card.printing.setCode.uppercased()) \(card.printing.collectorNumber), \(String(card.printing.releasedAt.prefix(4)))")
+                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing) {
+                            Text(model.priceSummary(card)).monospacedDigit()
+                            Text(owned > 0 ? "\(owned) owned" : "Not owned")
+                                .font(.caption.weight(owned > 0 ? .semibold : .regular))
+                                .foregroundStyle(owned > 0 ? .primary : .secondary)
+                        }
+                    }
+                    .tag(card.id)
+                }
+                .task(id: model.printings.count) {
+                    // The rows have to be in place before the list can scroll to one.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if let selection = model.selection { scroll.scrollTo(selection, anchor: .center) }
+                }
+            }
+        }
+    }
+}
