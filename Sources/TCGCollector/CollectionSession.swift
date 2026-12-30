@@ -14,12 +14,17 @@ final class CollectionSession {
     /// Goes up with every change, so screens know to refresh.
     private(set) var revision = 0
     private(set) var backupProblem: String?
+    /// What prices are shown in.
+    var currency: Currency { didSet { settings.set(currency.rawValue, forKey: "currency") } }
 
     private let store: CollectionStore
+    private let settings: UserDefaults
     private var backup: Task<Void, Never>?
 
-    init(store: CollectionStore) throws {
+    init(store: CollectionStore, settings: UserDefaults = .standard) throws {
         self.store = store
+        self.settings = settings
+        currency = settings.string(forKey: "currency").flatMap(Currency.init) ?? .euro
         owned = try store.quantities(game: game.id, source: source)
     }
 

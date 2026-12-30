@@ -14,12 +14,16 @@ struct WorkspaceView: View {
             }
             switch workspace.screen {
             case .add:
-                AddCardsView(model: workspace.addCards)
+                AddCardsView(model: workspace.addCards) { workspace.showDetails(of: $0) }
                     .onAppear { workspace.addCards.refreshRecent() }
             case .collection:
-                CollectionView(model: workspace.collection) { workspace.screen = .add }
+                CollectionView(
+                    model: workspace.collection,
+                    addCards: { workspace.screen = .add },
+                    showDetails: { workspace.showDetails(of: $0) })
             }
         }
+        .sheet(item: $workspace.detail) { CardDetailView(model: $0) }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Screen", selection: $workspace.screen) {
@@ -27,6 +31,17 @@ struct WorkspaceView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+            }
+            ToolbarItem(placement: .primaryAction) {
+                @Bindable var session = workspace.session
+                Picker("Currency", selection: $session.currency) {
+                    ForEach(Currency.allCases) {
+                        Text($0.symbol).accessibilityLabel($0.name).tag($0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Show prices in euros or US dollars")
             }
         }
     }

@@ -5,6 +5,7 @@ import SwiftUI
 struct CollectionView: View {
     @Bindable var model: CollectionModel
     var addCards: () -> Void
+    var showDetails: (Printing) -> Void
 
     var body: some View {
         HSplitView {
@@ -14,15 +15,17 @@ struct CollectionView: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 Text(summary)
+                    .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.formatted(date: .long, time: .omitted)). They don't allow for condition or language.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(8)
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
-            CollectionInspector(model: model)
+            CollectionInspector(model: model, showDetails: showDetails)
                 .frame(minWidth: 260, idealWidth: 300, maxWidth: 420, maxHeight: .infinity)
         }
         .task(id: model.session.revision) { await model.refresh() }
+        .task(id: model.session.currency) { await model.refresh() }
     }
 
     @ViewBuilder private var content: some View {
@@ -41,19 +44,22 @@ struct CollectionView: View {
                 Button("Show All Cards") { model.showAll() }
             }
         } else if model.showsTable {
-            CollectionTable(model: model)
+            CollectionTable(model: model, showDetails: showDetails)
         } else {
-            CollectionGrid(model: model)
+            CollectionGrid(model: model, showDetails: showDetails)
         }
     }
 
     private var summary: String {
         func describe(_ totals: CollectionModel.Totals) -> String {
-            "\(totals.cards.formatted()) \(totals.cards == 1 ? "card" : "cards"), \(totals.printings.formatted()) different"
+            let cards = "\(totals.cards.formatted()) \(totals.cards == 1 ? "card" : "cards"), \(totals.printings.formatted()) different"
+            if totals.unpriced == totals.cards { return "\(cards), none with a price" }
+            let value = "\(cards), worth \(model.session.currency.format(totals.value) as String)"
+            return totals.unpriced == 0 ? value : "\(value) plus \(totals.unpriced.formatted()) without a price"
         }
         return model.isFiltered
             ? "Showing \(describe(model.visibleTotals)). The whole collection is \(describe(model.totals))."
-            : describe(model.totals)
+            : describe(model.totals) + "."
     }
 }
 
@@ -113,6 +119,7 @@ private struct CollectionBar: View {
         case rarity = "Rarity"
         case condition = "Condition"
         case quantity = "Quantity"
+        case price = "Price"
         var id: Self { self }
 
         var order: KeyPathComparator<CollectionItem> {
@@ -123,6 +130,7 @@ private struct CollectionBar: View {
             case .rarity: KeyPathComparator(\.rarityRank, order: .reverse)
             case .condition: KeyPathComparator(\.conditionRank)
             case .quantity: KeyPathComparator(\.quantity, order: .reverse)
+            case .price: KeyPathComparator(\.priceRank, order: .reverse)
             }
         }
     }
@@ -138,6 +146,7 @@ private struct CollectionBar: View {
 
 private struct CollectionTable: View {
     @Bindable var model: CollectionModel
+    var showDetails: (Printing) -> Void
 
     var body: some View {
         Table(model.visible, selection: $model.selection, sortOrder: $model.sortOrder) {
@@ -150,6 +159,12 @@ private struct CollectionTable: View {
             .width(min: 70, ideal: 90)
             TableColumn("Quantity", value: \.quantity) { Text($0.quantity.formatted()).monospacedDigit() }
                 .width(min: 50, ideal: 60)
+            TableColumn("Price", value: \.priceRank) { item in
+                Text(model.session.currency.format(item.price))
+                    .monospacedDigit()
+                    .foregroundStyle(item.price == nil ? .secondary : .primary)
+            }
+            .width(min: 60, ideal: 80)
             TableColumn("Condition", value: \.conditionRank) {
                 Text(model.game.name(ofCondition: $0.entry.details.condition))
             }
@@ -163,17 +178,32 @@ private struct CollectionTable: View {
             }
             .width(min: 80, ideal: 100)
         }
+        .contextMenu(forSelectionType: Int64.self) { ids in
+            if let printing = printing(ids) {
+                Button("Card Details") { showDetails(printing) }
+            }
+        } primaryAction: { ids in // a double-click, or Return
+            if let printing = printing(ids) { showDetails(printing) }
+        }
+    }
+
+    private func printing(_ ids: Set<Int64>) -> Printing? {
+        guard ids.count == 1 else { return nil }
+        return model.visible.first { ids.contains($0.id) }?.card?.printing
     }
 }
 
 private struct CollectionGrid: View {
     var model: CollectionModel
+    var showDetails: (Printing) -> Void
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)], spacing: 12) {
                 ForEach(model.visible) { item in
-                    CollectionCell(model: model, item: item, isSelected: model.selection.contains(item.id))
+                    CollectionCell(model: model, item: item, isSelected: model.selection.contains(item.id)) {
+                        if let printing = item.card?.printing { showDetails(printing) }
+                    }
                 }
             }
             .padding(12)
@@ -194,6 +224,7 @@ private struct CollectionCell: View {
     var model: CollectionModel
     var item: CollectionItem
     var isSelected: Bool
+    var showDetails: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -208,6 +239,9 @@ private struct CollectionCell: View {
             Text([model.game.name(ofCondition: item.entry.details.condition), item.language, item.finish]
                 .joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(model.session.currency.format(item.price))
+                .font(.caption).monospacedDigit()
+                .foregroundStyle(item.price == nil ? .secondary : .primary)
         }
         .padding(6)
         .background(isSelected ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),
@@ -216,6 +250,8 @@ private struct CollectionCell: View {
             if isSelected { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2) }
         }
         .contentShape(.rect)
+        .contextMenu { Button("Card Details", action: showDetails) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded(showDetails))
         .onTapGesture {
             let keys = NSEvent.modifierFlags
             model.select(item, keys.contains(.command) ? .toggle : keys.contains(.shift) ? .range : .only)
@@ -223,6 +259,7 @@ private struct CollectionCell: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.select(item, .only) }
+        .accessibilityAction(named: "Card details", showDetails)
         .accessibilityAction(named: "Add to selection") { model.select(item, .toggle) }
     }
 }

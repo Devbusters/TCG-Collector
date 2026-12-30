@@ -1,6 +1,6 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter and edit it.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter and edit it, and see what it's worth.
 
 ## Build
 
@@ -18,13 +18,15 @@ Card data comes from [Scryfall](https://scryfall.com/docs/api) and is stored in 
 
 TCG Collector isn't produced or endorsed by Scryfall or Wizards of the Coast.
 
+Prices are Scryfall's daily estimates, saved with the catalogue. They come from Cardmarket and TCGplayer, and don't allow for condition or language.
+
 ## Your collection
 
 Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Card images are in `Images` and are downloaded again if deleted.
 
 ## Keyboard
 
-⌘N shows the add screen and ⌘B the collection. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
 On the add screen:
 

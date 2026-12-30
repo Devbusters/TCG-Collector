@@ -130,6 +130,37 @@ import Testing
         #expect(model.selection == [items[1].id, items[3].id])
     }
 
+    @Test func addsUpValueAndCountsMissingPrices() async throws {
+        let workspace = try await makeWorkspace(["lea 161", "lea 161", "isd 51"])
+        let model = workspace.collection
+        #expect(model.totals.value == 2 * 37546 && model.totals.unpriced == 1)
+        model.sortOrder = [KeyPathComparator(\.priceRank, order: .reverse)]
+        #expect(model.visible.map(\.price) == [37546, nil])
+
+        workspace.session.currency = .dollar
+        await model.refresh()
+        #expect(model.totals.value == 2 * 63000)
+        // There's no foil price, so a foil copy isn't given the nonfoil one.
+        #expect(Currency.dollar.format(nil) == "No price")
+    }
+
+    @Test func showsDetailsOfTheSelectedCard() async throws {
+        let workspace = try await makeWorkspace(["lea 161"])
+        workspace.showSelectedDetails()
+        #expect(workspace.detail == nil) // nothing selected on the add screen
+        workspace.screen = .collection
+        workspace.collection.selectAll()
+        workspace.showSelectedDetails()
+        let detail = try #require(workspace.detail)
+        await detail.load()
+        #expect(detail.current?.printing.setCode == "lea" && detail.printings.count == 2)
+        #expect(detail.entries.map(\.quantity) == [1] && detail.ownedOfAll == 1)
+        #expect(detail.current.map(detail.priceSummary) == Currency.euro.format(37546) as String)
+        detail.selection = "m10-146"
+        #expect(detail.printing.setCode == "m10" && detail.entries.isEmpty)
+        #expect(detail.current.map(detail.priceSummary) == "No price")
+    }
+
     @Test func addScreenFollowsCollectionChanges() async throws {
         let workspace = try await makeWorkspace(["lea 161", "isd 51"])
         let model = workspace.collection
