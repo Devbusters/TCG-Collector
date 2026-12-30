@@ -1,0 +1,123 @@
+import Foundation
+import GRDB
+
+/// The card data on this Mac, opened for reading. It never needs the network.
+public struct Catalogue: Sendable {
+    public let info: CatalogueInfo
+    private let database: DatabaseQueue
+
+    /// Returns nil if there's no catalogue at `url`, or one this version can't use.
+    init?(url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        var configuration = Configuration()
+        configuration.readonly = true
+        guard let database = try? DatabaseQueue(path: url.path, configuration: configuration),
+              let info = try? database.read({ db -> CatalogueInfo? in
+                  guard try Int.fetchOne(db, sql: "PRAGMA user_version") == CatalogueSchema.version,
+                        let row = try Row.fetchOne(db, sql: "SELECT * FROM info")
+                  else { return nil }
+                  return CatalogueInfo(
+                      printingCount: row["printing_count"], sourceDate: row["source_date"])
+              })
+        else { return nil }
+        self.database = database
+        self.info = info
+    }
+
+    /// Finds printings by set and number ("lea 161") or by part of a name ("light bol").
+    public func search(_ text: String, limit: Int = 200) async throws -> [Printing] {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return [] }
+        return try await database.read { db in
+            if words.count == 2 {
+                let numbered = try Self.printings(
+                    set: words[0], number: words[1], limit: limit, in: db)
+                if !numbered.isEmpty { return numbered }
+            }
+            return try Self.printings(named: words.joined(separator: " "), limit: limit, in: db)
+        }
+    }
+
+    private static let columns = """
+        SELECT printing.*, card.source_id AS card_source_id, card.name AS card_name,
+            card_set.code AS set_code, card_set.name AS set_name
+        """
+
+    /// The exact number first, then longer numbers that start with it.
+    private static func printings(
+        set: String, number: String, limit: Int, in db: Database
+    ) throws -> [Printing] {
+        // Cards often show the number padded, as in "0161".
+        let unpadded = String(number.drop { $0 == "0" })
+        let exact = unpadded.isEmpty ? number : unpadded
+        let prefix = exact.replacing("\\", with: "\\\\")
+            .replacing("%", with: "\\%").replacing("_", with: "\\_") + "%"
+        return try Row.fetchAll(db, sql: """
+            \(columns)
+            FROM printing
+            JOIN card_set ON card_set.id = printing.set_id
+            JOIN card ON card.id = printing.card_id
+            WHERE card_set.code = :set
+                AND (printing.collector_number = :typed
+                    OR printing.collector_number LIKE :prefix ESCAPE '\\')
+            ORDER BY printing.collector_number IN (:typed, :exact) DESC,
+                CAST(printing.collector_number AS INTEGER), printing.collector_number
+            LIMIT :limit
+            """, arguments: [
+                "set": set, "typed": number, "exact": exact, "prefix": prefix, "limit": limit,
+            ]).map(printing)
+    }
+
+    /// An exact name first, then the most played cards, newest printing first.
+    private static func printings(
+        named name: String, limit: Int, in db: Database
+    ) throws -> [Printing] {
+        guard let pattern = searchPattern(for: name) else { return [] }
+        return try Row.fetchAll(db, sql: """
+            WITH found AS MATERIALIZED (
+                SELECT card.id, card.name = :name AS is_exact,
+                    coalesce(card.popularity, 1000000) AS popularity
+                FROM card_search
+                JOIN card ON card.id = card_search.rowid
+                WHERE card_search MATCH :pattern
+                ORDER BY is_exact DESC, popularity, card.name
+                LIMIT :limit
+            )
+            \(columns)
+            FROM found
+            JOIN card ON card.id = found.id
+            JOIN printing ON printing.card_id = card.id
+            JOIN card_set ON card_set.id = printing.set_id
+            ORDER BY found.is_exact DESC, found.popularity, card.name, card.id,
+                printing.released_at DESC, card_set.code,
+                CAST(printing.collector_number AS INTEGER), printing.collector_number
+            LIMIT :limit
+            """, arguments: ["name": name, "pattern": pattern, "limit": limit]).map(printing)
+    }
+
+    /// Every word must appear, each as the start of a word in the name.
+    /// Only letters and digits get through, so typed text can't act as search syntax.
+    static func searchPattern(for text: String) -> String? {
+        let words = text.split { !$0.isLetter && !$0.isNumber }
+        return words.isEmpty ? nil : words.map { "\"\($0)\"*" }.joined(separator: " ")
+    }
+
+    private static func printing(_ row: Row) -> Printing {
+        let finishes: String = row["finishes"]
+        let images: String = row["images"]
+        return Printing(
+            id: row["source_id"],
+            cardID: row["card_source_id"],
+            name: row["card_name"],
+            setCode: row["set_code"],
+            setName: row["set_name"],
+            collectorNumber: row["collector_number"],
+            releasedAt: row["released_at"],
+            language: row["language"],
+            rarity: row["rarity"],
+            artist: row["artist"],
+            finishes: finishes.split(separator: ",").map(String.init),
+            images: (try? JSONDecoder().decode([PrintingImage].self, from: Data(images.utf8))) ?? []
+        )
+    }
+}

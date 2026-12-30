@@ -1,13 +1,20 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: the app opens an empty window for now.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and search it offline.
 
 ## Build
 
 Needs macOS 15 or later and Swift 6 (Xcode or its command line tools).
 
 - Run it: `swift run`
+- Test it: `bash scripts/test.sh`
 - Build the app and DMG into `dist/`: `bash scripts/build-dmg.sh 0.1.0`
+
+## Card data
+
+Card data comes from [Scryfall](https://scryfall.com/docs/api) and is stored in `~/Library/Application Support/TCG Collector/`. `catalogue.sqlite` can be deleted at any time, and the app will offer to download it again.
+
+TCG Collector isn't produced or endorsed by Scryfall or Wizards of the Coast.
 
 ## Releases
 
