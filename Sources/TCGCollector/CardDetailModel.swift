@@ -53,12 +53,7 @@ final class CardDetailModel: Identifiable {
 
     /// The price of the first finish that has one, to compare printings by.
     func priceSummary(_ card: CataloguedCard) -> String {
-        for finish in session.game.finishes where card.printing.finishes.contains(finish.id) {
-            if let cents = card.price(finish: finish.id, currency: session.currency.rawValue) {
-                let price = session.currency.format(cents) as String
-                return finish.id == "nonfoil" ? price : "\(price) \(finish.name.lowercased())"
-            }
-        }
-        return "No price"
+        card.firstPrice(game: session.game, currency: session.currency)?
+            .text(game: session.game, currency: session.currency) ?? "No price"
     }
 }

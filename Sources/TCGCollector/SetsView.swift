@@ -16,6 +16,7 @@ struct SetsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: model.source) { await model.refresh() }
+        .sheet(item: $model.shoppingList) { ShoppingListView(model: $0) }
     }
 
     private var list: some View {
@@ -126,6 +127,9 @@ private struct OpenSet: View {
                 Toggle("Unique cards only", isOn: $model.countsUniqueCards)
                     .help("Show each different card once, rather than every printing of it")
                 Spacer()
+                Button("List Missing Cards…") { model.openShoppingList() }
+                    .disabled(model.missing.isEmpty)
+                    .help("Prices for the missing cards, and a list to paste into a shop")
             }
             .padding()
             Divider()

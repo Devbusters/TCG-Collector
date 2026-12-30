@@ -150,23 +150,37 @@ final class SetsModel {
     func owned(_ printing: Printing) -> Int { session.owned[printing.id] ?? 0 }
 
     var cards: [Printing] {
-        var cards = printings
-        if countsUniqueCards {
-            // One printing stands for each card: one that's owned, or else the lowest number.
-            var chosen: [String: Printing] = [:]
-            for printing in printings {
-                if let current = chosen[printing.cardID], owned(current) > 0 || owned(printing) == 0 {
-                    continue
-                }
-                chosen[printing.cardID] = printing
-            }
-            cards = printings.filter { chosen[$0.cardID]?.id == $0.id }
-        }
         switch show {
-        case .all: return cards
-        case .missing: return cards.filter { owned($0) == 0 }
-        case .owned: return cards.filter { owned($0) > 0 }
+        case .all: counted
+        case .missing: missing
+        case .owned: counted.filter { owned($0) > 0 }
         }
+    }
+
+    var missing: [Printing] { counted.filter { owned($0) == 0 } }
+
+    /// The printings that count towards the open set.
+    private var counted: [Printing] {
+        guard countsUniqueCards else { return printings }
+        // One printing stands for each card: one that's owned, or else the lowest number.
+        var chosen: [String: Printing] = [:]
+        for printing in printings {
+            if let current = chosen[printing.cardID], owned(current) > 0 || owned(printing) == 0 {
+                continue
+            }
+            chosen[printing.cardID] = printing
+        }
+        return printings.filter { chosen[$0.cardID]?.id == $0.id }
+    }
+
+    /// The list of missing cards that's open, if any.
+    var shoppingList: ShoppingListModel?
+
+    func openShoppingList() {
+        guard let openSet, !missing.isEmpty else { return }
+        shoppingList = ShoppingListModel(
+            set: openSet, printings: missing, catalogue: catalogue, session: session,
+            settings: settings)
     }
 
     var selectedPrinting: Printing? { cards.first { $0.id == selection } }

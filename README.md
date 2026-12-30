@@ -36,6 +36,8 @@ Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite
 
 **Collection > Sets** shows how much of each set you have. It counts every printing, including showcase and borderless versions; **Unique cards only** counts each different card once. Foil and nonfoil copies of a printing count as one.
 
+Inside a set, **List Missing Cards** shows what they cost and copies them as text for Cardmarket's "Add Deck List" or CardTrader's "Paste Text". Check the result there: neither site can be relied on to match every version.
+
 ## Keyboard
 
 ⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, and ⌘, opens Settings. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.

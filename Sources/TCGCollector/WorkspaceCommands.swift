@@ -11,9 +11,11 @@ import UniformTypeIdentifiers
 struct WorkspaceCommands: Commands {
     var app: AppModel
 
-    /// Nil while a card's details are open, because they cover the cards the menus change.
+    /// Nil while a sheet is open, because it covers the cards the menus change.
     private var workspace: Workspace? {
-        app.workspace?.detail == nil ? app.workspace : nil
+        guard let workspace = app.workspace, workspace.detail == nil,
+              workspace.sets.shoppingList == nil else { return nil }
+        return workspace
     }
 
     /// Nil on other screens, so their shortcuts can't change cards that aren't in view.
