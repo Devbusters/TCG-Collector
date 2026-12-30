@@ -26,12 +26,17 @@ final class AddCardsModel {
     let catalogue: Catalogue
     let sets: [CardSet]
     let game = Game.magic
+    private let source = "scryfall"
 
     // MARK: Search
 
     var text = "" { didSet { if text != oldValue { search() } } }
     private(set) var results: [Printing] = []
     private(set) var selection: Int?
+    /// Goes up whenever `results` is replaced, so the list can return to the top.
+    private(set) var resultsVersion = 0
+    /// Copies owned of each printing, by its ID.
+    private(set) var owned: [String: Int] = [:]
     /// How many images fit side by side, so up and down move by a row.
     var columns = 1
 
@@ -54,6 +59,8 @@ final class AddCardsModel {
     private let settings: UserDefaults
     /// The query that `results` and `selection` belong to.
     private var shown: Query?
+    /// What to list when nothing is typed, kept so it's back at once after each card.
+    private var untyped: (query: Query, results: SearchResults)?
     private var searching: Task<Void, Never>?
     private var submitting: Task<Void, Never>?
     /// How many submitted cards are still being looked up.
@@ -77,6 +84,8 @@ final class AddCardsModel {
             condition: saved("condition", game.conditions, "NM"),
             language: saved("language", game.languages, "en"))
         lockedSet = sets.first { $0.code == settings.string(forKey: "lockedSet") }
+        updateOwned()
+        search()
     }
 
     private func saveDefaults() {
@@ -94,23 +103,29 @@ final class AddCardsModel {
     private func search() {
         searching?.cancel()
         let query = query
-        guard !query.text.isEmpty else {
-            (results, selection, shown) = ([], nil, nil)
+        if let untyped, untyped.query == query {
+            show(untyped.results, for: query)
             return
         }
         searching = Task {
             do {
                 let found = try await catalogue.search(query.text, inSet: query.setCode)
                 guard !Task.isCancelled, query == self.query else { return }
-                results = found.printings
-                // A number that doesn't exist selects nothing, so Return can't add a near match.
-                selection = found.firstIsMatch ? 0 : nil
-                shown = query
+                if query.text.isEmpty { untyped = (query, found) }
+                show(found, for: query)
             } catch {
                 guard !Task.isCancelled else { return }
                 message = Message(text: error.localizedDescription, isProblem: true)
             }
         }
+    }
+
+    private func show(_ found: SearchResults, for query: Query) {
+        results = found.printings
+        // Nothing typed, or a number that doesn't exist, selects nothing. Return then adds nothing.
+        selection = found.firstIsMatch ? 0 : nil
+        shown = query
+        resultsVersion += 1
     }
 
     /// Whether the results belong to what is typed now, rather than to an earlier search.
@@ -153,7 +168,8 @@ final class AddCardsModel {
     /// Adds the selected printing and clears the field for the next card.
     func submit() {
         let query = query
-        guard !query.text.isEmpty else { return }
+        // With nothing typed, there must be a card picked with the arrow keys or the mouse.
+        if query.text.isEmpty, shown != query || selection == nil { return }
         var chosen: Printing?
         if shown == query {
             guard let selection else {
@@ -212,7 +228,7 @@ final class AddCardsModel {
     private func add(_ printing: Printing, _ wanted: CopyDetails) {
         let (details, notes) = fit(wanted, to: printing)
         let card = CardReference(
-            game: game.id, source: "scryfall", sourceID: printing.id, name: printing.name,
+            game: game.id, source: source, sourceID: printing.id, name: printing.name,
             setCode: printing.setCode, setName: printing.setName,
             collectorNumber: printing.collectorNumber)
         save {
@@ -304,9 +320,18 @@ final class AddCardsModel {
     private func save(_ change: () throws -> Void) {
         do {
             try change()
+            updateOwned()
             scheduleBackup()
         } catch {
             message = Message(text: "Not saved: \(error.localizedDescription)", isProblem: true)
+        }
+    }
+
+    private func updateOwned() {
+        do {
+            owned = try collection.quantities(game: game.id, source: source)
+        } catch {
+            message = Message(text: error.localizedDescription, isProblem: true)
         }
     }
 

@@ -92,6 +92,17 @@ public struct CollectionStore: Sendable {
         }
     }
 
+    /// How many copies of each printing there are, by the source's ID, whatever their details.
+    public func quantities(game: String, source: String) throws -> [String: Int] {
+        try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT source_id, sum(quantity) AS total FROM entry
+                WHERE game = ? AND source = ? GROUP BY source_id
+                """, arguments: [game, source])
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0["source_id"], $0["total"]) })
+        }
+    }
+
     // MARK: - Steps shared by the changes above
 
     private static func add(

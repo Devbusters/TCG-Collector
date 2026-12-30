@@ -50,6 +50,14 @@ import Testing
         #expect(try store.entries().map(\.quantity) == [3])
     }
 
+    @Test func countsCopiesOfEachPrinting() throws {
+        let store = try CollectionStore(folder: folder)
+        try store.add(bolt, nearMint, count: 2)
+        try store.add(bolt, foil)
+        #expect(try store.quantities(game: "magic", source: "scryfall") == ["bolt": 3])
+        #expect(try store.quantities(game: "pokemon", source: "scryfall").isEmpty)
+    }
+
     @Test func leavesUnreadableFileAlone() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "collection.sqlite")

@@ -35,7 +35,7 @@ struct AddCardsView: View {
 
     @ViewBuilder private var status: some View {
         let message = model.message
-        Label(message?.text ?? "Press Return to add the selected card.",
+        Label(message?.text ?? "Type a name or number, or pick a card with the arrow keys, then press Return to add it.",
               systemImage: message.map { $0.isProblem ? "exclamationmark.triangle.fill" : "checkmark.circle.fill" } ?? "return")
             .foregroundStyle(message == nil ? AnyShapeStyle(.secondary)
                              : message!.isProblem ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
@@ -161,14 +161,10 @@ private struct ResultsGrid: View {
 
     var body: some View {
         Group {
-            if !model.results.isEmpty {
-                grid
-            } else if model.foundNothing {
+            if model.foundNothing {
                 ContentUnavailableView.search(text: model.text)
             } else {
-                ContentUnavailableView(
-                    "Add your cards", systemImage: "rectangle.stack.badge.plus",
-                    description: Text("Type a name, or a set code and number. To add many cards from one set, type its code and press ⌘L, then type just the numbers."))
+                grid
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -195,6 +191,9 @@ private struct ResultsGrid: View {
                         scroll.scrollTo(model.results[selection].id)
                     }
                 }
+                .onChange(of: model.resultsVersion) {
+                    if let first = model.results.first { scroll.scrollTo(first.id, anchor: .top) }
+                }
             }
             .onChange(of: columns, initial: true) { model.columns = columns }
         }
@@ -207,12 +206,18 @@ private struct ResultCell: View {
     var isSelected: Bool
 
     var body: some View {
+        let owned = model.owned[printing.id] ?? 0
         VStack(alignment: .leading, spacing: 4) {
-            CardImage(printing: printing)
+            // Cards not owned are faded, not turned grey, because Scryfall doesn't allow
+            // desaturating card images. The selected card stays clear so it can be checked.
+            CardImage(printing: printing).opacity(owned > 0 || isSelected ? 1 : 0.35)
             Text(printing.name).font(.callout).lineLimit(1)
             Text("\(model.label(printing)), \(String(printing.releasedAt.prefix(4)))")
                 .font(.caption).monospacedDigit()
             Text(printing.setName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(owned > 0 ? "\(owned) owned" : "Not owned")
+                .font(.caption.weight(owned > 0 ? .semibold : .regular))
+                .foregroundStyle(owned > 0 ? .primary : .secondary)
         }
         .padding(6)
         .background(isSelected ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),

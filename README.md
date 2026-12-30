@@ -25,7 +25,7 @@ Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite
 | Keys | What they do |
 |---|---|
 | Return | add the selected card |
-| Arrow keys | pick another printing |
+| Arrow keys | pick a card from the list |
 | Esc | clear the search |
 | ⌘L | lock the set you typed or selected, or unlock it |
 | ⌘1 to ⌘7 | condition for new cards, Mint to Poor |

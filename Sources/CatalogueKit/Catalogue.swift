@@ -26,13 +26,21 @@ public struct Catalogue: Sendable {
 
     /// Finds printings by set and number ("lea 161") or by part of a name ("light bol").
     /// With `setCode`, looks only in that set, where a number alone is enough ("161").
-    /// Typing another set and number still finds that card.
+    /// Typing another set and number still finds that card. With no text, lists every card in
+    /// the set, or the newest cards of all.
     public func search(
         _ text: String, inSet setCode: String? = nil, limit: Int = 200
     ) async throws -> SearchResults {
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return SearchResults() }
         return try await database.read { db in
+            if words.isEmpty {
+                let printings = if let setCode {
+                    try Self.printings(inSet: setCode, in: db)
+                } else {
+                    try Self.newestPrintings(limit: limit, in: db)
+                }
+                return SearchResults(printings: printings)
+            }
             if let setCode, words.count == 1, words[0].contains(where: \.isNumber) {
                 let numbered = try Self.printings(
                     set: setCode, number: words[0], limit: limit, in: db)
@@ -61,6 +69,35 @@ public struct Catalogue: Sendable {
         SELECT printing.*, card.source_id AS card_source_id, card.name AS card_name,
             card_set.code AS set_code, card_set.name AS set_name
         """
+
+    private static func printings(inSet setCode: String, in db: Database) throws -> [Printing] {
+        try Row.fetchAll(db, sql: """
+            \(columns)
+            FROM card_set
+            JOIN printing ON printing.set_id = card_set.id
+            JOIN card ON card.id = printing.card_id
+            WHERE card_set.code = ?
+            ORDER BY CAST(printing.collector_number AS INTEGER), printing.collector_number
+            """, arguments: [setCode]).map(printing)
+    }
+
+    /// Leaves out cards that aren't released yet.
+    private static func newestPrintings(limit: Int, in db: Database) throws -> [Printing] {
+        try Row.fetchAll(db, sql: """
+            WITH newest AS MATERIALIZED (
+                SELECT id FROM printing WHERE released_at <= date('now')
+                ORDER BY released_at DESC, set_id, CAST(collector_number AS INTEGER), collector_number
+                LIMIT ?
+            )
+            \(columns)
+            FROM newest
+            JOIN printing ON printing.id = newest.id
+            JOIN card_set ON card_set.id = printing.set_id
+            JOIN card ON card.id = printing.card_id
+            ORDER BY printing.released_at DESC, printing.set_id,
+                CAST(printing.collector_number AS INTEGER), printing.collector_number
+            """, arguments: [limit]).map(printing)
+    }
 
     /// The exact number first, then longer numbers that start with it.
     private static func printings(

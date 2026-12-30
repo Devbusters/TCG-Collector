@@ -14,7 +14,6 @@ import Samples
         #expect(try await names(catalogue, "light bol") == ["Lightning Bolt", "Lightning Bolt"])
         #expect(try await names(catalogue, "LIGHTNING") == ["Lightning Bolt", "Lightning Bolt", "Lightning Helix"])
         #expect(try await names(catalogue, "zzz").isEmpty)
-        #expect(try await names(catalogue, "  ").isEmpty)
     }
 
     @Test func putsExactNameThenMostPlayedFirst() async throws {
@@ -46,6 +45,17 @@ import Samples
         #expect(try await search("helix").printings.isEmpty)
         // Naming a set and number still reaches outside the locked set.
         #expect(try await search("lea 161").printings.map(\.setCode) == ["lea"])
+    }
+
+    @Test func listsCardsWhenNothingIsTyped() async throws {
+        let catalogue = try await sample()
+        let newest = try await catalogue.search("  ")
+        #expect(newest.printings.first?.setCode == "iko" && newest.printings.count == 9)
+        #expect(!newest.firstIsMatch)
+        #expect(try await catalogue.search("", limit: 2).printings.count == 2)
+        // A set is listed in full, whatever the limit, in number order.
+        let set = try await catalogue.search("", inSet: "m10", limit: 1)
+        #expect(set.printings.map(\.collectorNumber) == ["14", "146"])
     }
 
     @Test func saysWhetherTheNumberExists() async throws {
@@ -137,6 +147,14 @@ import Samples
             let time = try await clock.measure { found = try await catalogue.search(query).printings }
             print(query, time, found.count, found.first.map { "\($0.name) \($0.setCode) \($0.collectorNumber)" } ?? "-")
             #expect(time < .milliseconds(100), "\(query)")
+        }
+        for set in [nil, "m10", "sld", "plst"] {
+            var found: [Printing] = []
+            let time = try await clock.measure {
+                found = try await catalogue.search("", inSet: set).printings
+            }
+            print("everything in", set ?? "any set", time, found.count, found.first?.name ?? "-", found.first?.releasedAt ?? "-")
+            #expect(time < .milliseconds(100), "\(set ?? "any set")")
         }
     }
 
