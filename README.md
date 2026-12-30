@@ -8,7 +8,9 @@ Needs macOS 15 or later and Swift 6 (Xcode or its command line tools).
 
 - Run it: `swift run`
 - Test it: `bash scripts/test.sh`
-- Build the app and DMG into `dist/`: `bash scripts/build-dmg.sh 0.1.0`
+- Build the DMG into `dist/`: `bash scripts/build-dmg.sh 0.1.0`
+
+The icon is drawn by `scripts/make-icon.swift`. After changing it, run `swift scripts/make-icon.swift` to update `Resources/AppIcon.icns`.
 
 ## Card data
 

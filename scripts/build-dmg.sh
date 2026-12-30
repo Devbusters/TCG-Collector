@@ -1,20 +1,26 @@
 #!/bin/bash
-# Build dist/TCG Collector.app and dist/TCG-Collector-<version>.dmg.
+# Build dist/TCG-Collector-<version>.dmg.
 # Usage: bash scripts/build-dmg.sh [version]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version="${1:-0.0.0}"
 name="TCG Collector"
-app="dist/$name.app"
 dmg="dist/TCG-Collector-$version.dmg"
 
 swift build -c release --product TCGCollector
 bin="$(swift build -c release --show-bin-path)/TCGCollector"
 
+# Put the app together outside the project. If the project is in a folder iCloud syncs, files
+# there gain attributes that signing rejects.
+staging="$(mktemp -d)"
+trap 'rm -rf "$staging"' EXIT
+app="$staging/$name.app"
+
 rm -rf dist
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/TCGCollector"
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -22,6 +28,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>TCGCollector</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>io.github.diogofgm.tcg-collector</string>
     <key>CFBundleName</key><string>$name</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -38,9 +45,6 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 
-staging="$(mktemp -d)"
-trap 'rm -rf "$staging"' EXIT
-cp -R "$app" "$staging/"
 ln -s /Applications "$staging/Applications"
 hdiutil create -volname "$name" -srcfolder "$staging" -format UDZO -ov "$dmg"
 echo "Built $dmg"
