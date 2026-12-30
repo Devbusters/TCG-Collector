@@ -1,0 +1,190 @@
+import Foundation
+import GRDB
+
+public enum CollectionError: LocalizedError, Equatable {
+    case newerVersion
+    case notEnoughCopies
+
+    public var errorDescription: String? {
+        switch self {
+        case .newerVersion:
+            "This collection was saved by a newer version of the app. Install the latest version to open it."
+        case .notEnoughCopies:
+            "Those copies are no longer in the collection."
+        }
+    }
+}
+
+/// The collection on disk. Every change is saved before its method returns.
+public struct CollectionStore: Sendable {
+    public let file: URL
+    let backupFolder: URL
+    private let database: DatabaseQueue
+
+    /// Opens the collection, creating it if there is none. A file that can't be read is
+    /// left alone and reported, never replaced.
+    public init(folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        file = folder.appending(path: "collection.sqlite")
+        backupFolder = folder.appending(path: "Backups")
+        database = try DatabaseQueue(path: file.path)
+        let migrator = Self.migrator
+        guard try !database.read(migrator.hasBeenSuperseded) else {
+            throw CollectionError.newerVersion
+        }
+        try migrator.migrate(database)
+    }
+
+    private static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        // Released migrations never change. Add a new one instead.
+        migrator.registerMigration("1 entries") { db in
+            try db.execute(sql: """
+                CREATE TABLE entry (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    card_name TEXT NOT NULL,
+                    set_code TEXT NOT NULL,
+                    set_name TEXT NOT NULL,
+                    collector_number TEXT NOT NULL,
+                    finish TEXT NOT NULL,
+                    condition TEXT NOT NULL,
+                    language TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK (quantity > 0),
+                    added_at DATETIME NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    UNIQUE (game, source, source_id, finish, condition, language)
+                );
+                """)
+        }
+        return migrator
+    }
+
+    /// Adds copies, joining any identical ones already there. Returns the entry they are in.
+    @discardableResult
+    public func add(
+        _ card: CardReference, _ details: CopyDetails, count: Int = 1, date: Date = .now
+    ) throws -> CollectionEntry {
+        try database.write { try Self.add(card, details, count: count, date: date, in: $0) }
+    }
+
+    /// Takes copies out of an entry, deleting it when none are left.
+    public func remove(_ count: Int = 1, from entryID: Int64) throws {
+        try database.write { _ = try Self.remove(count, from: entryID, in: $0) }
+    }
+
+    /// Corrects the details of some of an entry's copies. Returns the entry they end up in.
+    @discardableResult
+    public func change(
+        _ count: Int = 1, of entryID: Int64, to details: CopyDetails
+    ) throws -> CollectionEntry {
+        try database.write { db in
+            let old = try Self.remove(count, from: entryID, in: db)
+            return try Self.add(old.card, details, count: count, date: old.addedAt, in: db)
+        }
+    }
+
+    public func entries() throws -> [CollectionEntry] {
+        try database.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM entry ORDER BY id").map(Self.entry)
+        }
+    }
+
+    // MARK: - Steps shared by the changes above
+
+    private static func add(
+        _ card: CardReference, _ details: CopyDetails, count: Int, date: Date, in db: Database
+    ) throws -> CollectionEntry {
+        let row = try Row.fetchOne(db, sql: """
+            INSERT INTO entry (game, source, source_id, card_name, set_code, set_name,
+                collector_number, finish, condition, language, quantity, added_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (game, source, source_id, finish, condition, language)
+                DO UPDATE SET quantity = quantity + excluded.quantity
+            RETURNING *
+            """, arguments: [
+                card.game, card.source, card.sourceID, card.name, card.setCode, card.setName,
+                card.collectorNumber, details.finish, details.condition, details.language,
+                count, date,
+            ])
+        return entry(row!) // RETURNING always gives the row that was written
+    }
+
+    private static func remove(
+        _ count: Int, from entryID: Int64, in db: Database
+    ) throws -> CollectionEntry {
+        guard let row = try Row.fetchOne(
+            db, sql: "SELECT * FROM entry WHERE id = ? AND quantity >= ?",
+            arguments: [entryID, count])
+        else { throw CollectionError.notEnoughCopies }
+        let old = entry(row)
+        if old.quantity == count {
+            try db.execute(sql: "DELETE FROM entry WHERE id = ?", arguments: [entryID])
+        } else {
+            try db.execute(
+                sql: "UPDATE entry SET quantity = quantity - ? WHERE id = ?",
+                arguments: [count, entryID])
+        }
+        return old
+    }
+
+    private static func entry(_ row: Row) -> CollectionEntry {
+        CollectionEntry(
+            id: row["id"],
+            card: CardReference(
+                game: row["game"], source: row["source"], sourceID: row["source_id"],
+                name: row["card_name"], setCode: row["set_code"], setName: row["set_name"],
+                collectorNumber: row["collector_number"]),
+            details: CopyDetails(
+                finish: row["finish"], condition: row["condition"], language: row["language"]),
+            quantity: row["quantity"],
+            addedAt: row["added_at"],
+            notes: row["notes"])
+    }
+
+    // MARK: - Backups
+
+    static let backupsKept = 30
+
+    /// Saves a copy of the collection as today's backup, if it changed since the last one.
+    /// An empty collection isn't copied, so losing every card can't overwrite a good backup.
+    public func backUpIfNeeded(now: Date = .now) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        let existing = try backups()
+        if let latest = existing.last,
+           try modificationDate(latest) >= modificationDate(file) { return }
+        let isEmpty = try database.read { db in
+            try !Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM entry)")!
+        }
+        if isEmpty { return }
+
+        let day = now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let backup = backupFolder.appending(path: "collection-\(day).sqlite")
+        let unfinished = backupFolder.appending(path: "unfinished.sqlite")
+        try? files.removeItem(at: unfinished)
+        try database.writeWithoutTransaction { db in
+            try db.execute(sql: "VACUUM INTO ?", arguments: [unfinished.path])
+        }
+        // Renaming replaces today's earlier backup in one step.
+        guard rename(unfinished.path, backup.path) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        for old in try backups().dropLast(Self.backupsKept) { try files.removeItem(at: old) }
+    }
+
+    /// Oldest first.
+    func backups() throws -> [URL] {
+        try FileManager.default
+            .contentsOfDirectory(at: backupFolder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.wholeMatch(of: /collection-\d{4}-\d\d-\d\d\.sqlite/) != nil }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    private func modificationDate(_ url: URL) throws -> Date {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        return attributes[.modificationDate] as? Date ?? .distantPast
+    }
+}

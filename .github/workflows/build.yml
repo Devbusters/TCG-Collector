@@ -19,6 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test
+        run: bash scripts/test.sh
+
       - name: Build app and DMG
         run: bash scripts/build-dmg.sh "$VERSION"
 

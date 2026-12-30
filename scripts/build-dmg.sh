@@ -9,7 +9,7 @@ name="TCG Collector"
 app="dist/$name.app"
 dmg="dist/TCG-Collector-$version.dmg"
 
-swift build -c release
+swift build -c release --product TCGCollector
 bin="$(swift build -c release --show-bin-path)/TCGCollector"
 
 rm -rf dist
