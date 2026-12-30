@@ -53,6 +53,13 @@ public struct ScryfallClient: Sendable {
         return url
     }
 
+    /// Fetches a card image.
+    public func data(from url: URL) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request(url))
+        try check(response)
+        return data
+    }
+
     private func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")

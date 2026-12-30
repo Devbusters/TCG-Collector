@@ -25,16 +25,35 @@ public struct Catalogue: Sendable {
     }
 
     /// Finds printings by set and number ("lea 161") or by part of a name ("light bol").
-    public func search(_ text: String, limit: Int = 200) async throws -> [Printing] {
+    /// With `setCode`, looks only in that set, where a number alone is enough ("161").
+    /// Typing another set and number still finds that card.
+    public func search(
+        _ text: String, inSet setCode: String? = nil, limit: Int = 200
+    ) async throws -> SearchResults {
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return [] }
+        guard !words.isEmpty else { return SearchResults() }
         return try await database.read { db in
+            if let setCode, words.count == 1, words[0].contains(where: \.isNumber) {
+                let numbered = try Self.printings(
+                    set: setCode, number: words[0], limit: limit, in: db)
+                if !numbered.printings.isEmpty { return numbered }
+            }
             if words.count == 2 {
                 let numbered = try Self.printings(
                     set: words[0], number: words[1], limit: limit, in: db)
-                if !numbered.isEmpty { return numbered }
+                if !numbered.printings.isEmpty { return numbered }
             }
-            return try Self.printings(named: words.joined(separator: " "), limit: limit, in: db)
+            let named = try Self.printings(
+                named: words.joined(separator: " "), inSet: setCode, limit: limit, in: db)
+            return SearchResults(printings: named, firstIsMatch: !named.isEmpty)
+        }
+    }
+
+    /// Every set with paper cards, newest first.
+    public func sets() async throws -> [CardSet] {
+        try await database.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM card_set ORDER BY released_at DESC, name")
+                .map { CardSet(code: $0["code"], name: $0["name"], releasedAt: $0["released_at"]) }
         }
     }
 
@@ -46,13 +65,13 @@ public struct Catalogue: Sendable {
     /// The exact number first, then longer numbers that start with it.
     private static func printings(
         set: String, number: String, limit: Int, in db: Database
-    ) throws -> [Printing] {
+    ) throws -> SearchResults {
         // Cards often show the number padded, as in "0161".
         let unpadded = String(number.drop { $0 == "0" })
         let exact = unpadded.isEmpty ? number : unpadded
         let prefix = exact.replacing("\\", with: "\\\\")
             .replacing("%", with: "\\%").replacing("_", with: "\\_") + "%"
-        return try Row.fetchAll(db, sql: """
+        let found = try Row.fetchAll(db, sql: """
             \(columns)
             FROM printing
             JOIN card_set ON card_set.id = printing.set_id
@@ -66,11 +85,15 @@ public struct Catalogue: Sendable {
             """, arguments: [
                 "set": set, "typed": number, "exact": exact, "prefix": prefix, "limit": limit,
             ]).map(printing)
+        let first = found.first?.collectorNumber.lowercased()
+        return SearchResults(
+            printings: found,
+            firstIsMatch: first == number.lowercased() || first == exact.lowercased())
     }
 
     /// An exact name first, then the most played cards, newest printing first.
     private static func printings(
-        named name: String, limit: Int, in db: Database
+        named name: String, inSet setCode: String?, limit: Int, in db: Database
     ) throws -> [Printing] {
         guard let pattern = searchPattern(for: name) else { return [] }
         return try Row.fetchAll(db, sql: """
@@ -80,6 +103,10 @@ public struct Catalogue: Sendable {
                 FROM card_search
                 JOIN card ON card.id = card_search.rowid
                 WHERE card_search MATCH :pattern
+                    AND (:set IS NULL OR EXISTS (
+                        SELECT 1 FROM printing
+                        JOIN card_set ON card_set.id = printing.set_id
+                        WHERE printing.card_id = card.id AND card_set.code = :set))
                 ORDER BY is_exact DESC, popularity, card.name
                 LIMIT :limit
             )
@@ -88,11 +115,14 @@ public struct Catalogue: Sendable {
             JOIN card ON card.id = found.id
             JOIN printing ON printing.card_id = card.id
             JOIN card_set ON card_set.id = printing.set_id
+            WHERE :set IS NULL OR card_set.code = :set
             ORDER BY found.is_exact DESC, found.popularity, card.name, card.id,
                 printing.released_at DESC, card_set.code,
                 CAST(printing.collector_number AS INTEGER), printing.collector_number
             LIMIT :limit
-            """, arguments: ["name": name, "pattern": pattern, "limit": limit]).map(printing)
+            """, arguments: [
+                "name": name, "pattern": pattern, "set": setCode, "limit": limit,
+            ]).map(printing)
     }
 
     /// Every word must appear, each as the start of a word in the name.

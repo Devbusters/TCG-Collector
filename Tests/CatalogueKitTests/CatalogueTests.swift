@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import zlib
+import Samples
 @testable import CatalogueKit
 
 @Suite final class CatalogueTests {
@@ -24,7 +24,7 @@ import zlib
     }
 
     @Test func newestPrintingFirst() async throws {
-        let found = try await sample().search("lightning bolt")
+        let found = try await sample().search("lightning bolt").printings
         #expect(found.map(\.setCode) == ["m10", "lea"])
     }
 
@@ -32,8 +32,38 @@ import zlib
         let catalogue = try await sample()
         #expect(try await names(catalogue, "lea 161") == ["Lightning Bolt"])
         #expect(try await names(catalogue, "LEA 0161") == ["Lightning Bolt"])
-        #expect(try await catalogue.search("m10 14").map(\.collectorNumber) == ["14", "146"])
+        #expect(try await catalogue.search("m10 14").printings.map(\.collectorNumber) == ["14", "146"])
         #expect(try await names(catalogue, "lea %").isEmpty)
+    }
+
+    @Test func searchesInsideOneSet() async throws {
+        let catalogue = try await sample()
+        func search(_ text: String) async throws -> SearchResults {
+            try await catalogue.search(text, inSet: "m10")
+        }
+        #expect(try await search("146").printings.map(\.name) == ["Lightning Bolt"])
+        #expect(try await search("light").printings.map(\.setCode) == ["m10"])
+        #expect(try await search("helix").printings.isEmpty)
+        // Naming a set and number still reaches outside the locked set.
+        #expect(try await search("lea 161").printings.map(\.setCode) == ["lea"])
+    }
+
+    @Test func saysWhetherTheNumberExists() async throws {
+        let catalogue = try await sample()
+        #expect(try await catalogue.search("14", inSet: "m10").firstIsMatch)
+        let partial = try await catalogue.search("1", inSet: "m10")
+        #expect(partial.printings.map(\.collectorNumber) == ["14", "146"])
+        #expect(!partial.firstIsMatch)
+        #expect(try await !catalogue.search("lea 16").firstIsMatch)
+        #expect(try await catalogue.search("bolt").firstIsMatch)
+        #expect(try await !catalogue.search("zzz").firstIsMatch)
+    }
+
+    @Test func listsSetsNewestFirst() async throws {
+        let sets = try await sample().sets()
+        #expect(sets.first?.code == "iko" || sets.first?.code == "tst")
+        #expect(sets.last?.code == "lea")
+        #expect(sets.count == 8)
     }
 
     @Test func findsNamesWithPunctuationAndAccents() async throws {
@@ -52,7 +82,7 @@ import zlib
 
     @Test func keepsBothFacesAndSkipsDigitalCards() async throws {
         let catalogue = try await sample()
-        let delver = try #require(try await catalogue.search("insectile").first)
+        let delver = try #require(try await catalogue.search("insectile").printings.first)
         #expect(delver.images.map(\.grid) == ["front-grid", "back-grid"])
         #expect(delver.finishes == ["nonfoil", "foil"])
         #expect(try await names(catalogue, "digital").isEmpty)
@@ -60,7 +90,7 @@ import zlib
     }
 
     @Test func readsPricesInCents() throws {
-        let card = try JSONDecoder().decode(ScryfallCard.self, from: Data(Self.cards[0].utf8))
+        let card = try JSONDecoder().decode(ScryfallCard.self, from: Data(SampleCards.cards[0].utf8))
         #expect(card.priceList.map(\.cents) == [63000, 37546])
         #expect(card.priceList.map(\.currency) == ["USD", "EUR"])
     }
@@ -73,7 +103,7 @@ import zlib
         await #expect(throws: CatalogueError.unexpectedFormat) {
             try await store.replace(with: changedFormat, sourceDate: date)
         }
-        let cut = try write(Self.cards, name: "cut.gz")
+        let cut = try write(SampleCards.cards, name: "cut.gz")
         try Data(contentsOf: cut).dropLast(200).write(to: cut)
         await #expect(throws: CatalogueError.unreadableDownload) {
             try await store.replace(with: cut, sourceDate: date)
@@ -104,7 +134,7 @@ import zlib
         print("import \(importTime), \(catalogue.info.printingCount) printings")
         for query in ["l", "s", "the", "light bol", "forest", "lea 161", "sld 1", "godzilla", "fire", "zzzz"] {
             var found: [Printing] = []
-            let time = try await clock.measure { found = try await catalogue.search(query) }
+            let time = try await clock.measure { found = try await catalogue.search(query).printings }
             print(query, time, found.count, found.first.map { "\($0.name) \($0.setCode) \($0.collectorNumber)" } ?? "-")
             #expect(time < .milliseconds(100), "\(query)")
         }
@@ -129,53 +159,17 @@ import zlib
     // MARK: - Sample data
 
     private func names(_ catalogue: Catalogue, _ query: String) async throws -> [String] {
-        try await catalogue.search(query).map(\.name)
+        try await catalogue.search(query).printings.map(\.name)
     }
 
     private func sample() async throws -> Catalogue {
         try await CatalogueStore(folder: folder)
-            .replace(with: try write(Self.cards, name: "cards.gz"), sourceDate: date)
+            .replace(with: try write(SampleCards.cards, name: "cards.gz"), sourceDate: date)
     }
 
     private func write(_ lines: [String], name: String) throws -> URL {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: name)
-        let file = try #require(gzopen(url.path, "wb"))
-        for line in lines { gzputs(file, line + "\n") }
-        gzclose(file)
+        try SampleCards.write(lines, to: url)
         return url
-    }
-
-    private static let cards = [
-        card("Lightning Bolt", set: "lea", number: "161", released: "1993-08-05", rank: 161,
-             extra: #""prices": {"usd": "630.00", "usd_foil": null, "eur": "375.46", "tix": null}"#),
-        card("Lightning Bolt", set: "m10", number: "146", released: "2009-07-17", rank: 161),
-        card("Lightning Helix", set: "rav", number: "213", released: "2005-10-07", rank: 900),
-        card("Helix", set: "tst", number: "1", released: "2020-01-01"),
-        card("Card Fourteen", set: "m10", number: "14", released: "2009-07-17"),
-        card("Urza's Tower", set: "atq", number: "85", released: "1994-03-04"),
-        card("Séance", set: "dka", number: "20", released: "2012-02-03"),
-        card("Zilortha, Strength Incarnate", set: "iko", number: "275", released: "2020-04-24",
-             extra: #""prices": {}, "flavor_name": "Godzilla, King of the Monsters""#),
-        card("Delver of Secrets // Insectile Aberration", set: "isd", number: "51",
-             released: "2011-09-30", finishes: #"["nonfoil", "foil"]"#, extra: #"""
-             "prices": {}, "card_faces": [
-             {"name": "Delver of Secrets", "colors": ["U"], "image_uris": {"grid": "front-grid", "display": "front"}},
-             {"name": "Insectile Aberration", "colors": ["U"], "image_uris": {"grid": "back-grid", "display": "back"}}]
-             """#),
-        card("Digital Only", set: "dig", number: "1", released: "2020-01-01", games: #"["arena"]"#),
-    ]
-
-    private static func card(
-        _ name: String, set: String, number: String, released: String, rank: Int? = nil,
-        finishes: String = #"["nonfoil"]"#, games: String = #"["paper"]"#,
-        extra: String = #""prices": {}"#
-    ) -> String {
-        """
-        {"id": "\(set)-\(number)", "oracle_id": "\(name)", "name": "\(name)", "lang": "en",
-        "released_at": "\(released)", "set": "\(set)", "set_name": "Set \(set)",
-        "collector_number": "\(number)", "rarity": "common", "finishes": \(finishes),
-        "games": \(games), "edhrec_rank": \(rank.map(String.init) ?? "null"), \(extra)}
-        """.replacing("\n", with: " ")
     }
 }

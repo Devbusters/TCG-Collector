@@ -29,6 +29,20 @@ public struct Printing: Identifiable, Sendable, Equatable {
     public var images: [PrintingImage]
 }
 
+public struct SearchResults: Sendable, Equatable {
+    public var printings: [Printing] = []
+    /// Whether the first printing is what was asked for. False when a typed number doesn't
+    /// exist and the printings only have numbers that start with it.
+    public var firstIsMatch = false
+}
+
+public struct CardSet: Identifiable, Sendable, Equatable {
+    public var code: String
+    public var name: String
+    public var releasedAt: String
+    public var id: String { code }
+}
+
 public struct CatalogueInfo: Sendable, Equatable {
     public var printingCount: Int
     /// When Scryfall produced the data, which is also the date of the prices.

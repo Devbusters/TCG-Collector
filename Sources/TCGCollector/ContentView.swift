@@ -2,22 +2,43 @@ import CatalogueKit
 import SwiftUI
 
 struct ContentView: View {
-    @State private var model = CatalogueModel()
+    var model: AppModel
 
     var body: some View {
         Group {
             switch model.state {
-            case .missing:
-                DownloadPrompt(errorMessage: model.errorMessage) {
+            case .opening:
+                ProgressView()
+            case .missingCatalogue:
+                DownloadPrompt(errorMessage: model.downloadError) {
                     Task { await model.download() }
                 }
             case .updating(let progress):
                 DownloadProgress(progress: progress)
-            case .ready(let catalogue):
-                SearchView(catalogue: catalogue)
+            case .ready(let addCards):
+                AddCardsView(model: addCards)
+                    .environment(\.imageStore, model.images)
+            case .failed(let message):
+                ContentUnavailableView(
+                    "Your collection couldn't be opened", systemImage: "exclamationmark.triangle",
+                    description: Text(message))
+                    .textSelection(.enabled)
             }
         }
-        .frame(minWidth: 600, minHeight: 400)
+        .frame(minWidth: 800, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
+        .task { await model.start() }
+    }
+}
+
+// Written out because the @Entry macro needs full Xcode to build.
+private struct ImageStoreKey: EnvironmentKey {
+    static let defaultValue: ImageStore? = nil
+}
+
+extension EnvironmentValues {
+    var imageStore: ImageStore? {
+        get { self[ImageStoreKey.self] }
+        set { self[ImageStoreKey.self] = newValue }
     }
 }
 
