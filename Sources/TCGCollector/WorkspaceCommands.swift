@@ -75,6 +75,9 @@ struct WorkspaceCommands: Commands {
                 adding.changeLast { $0.language = adding.language(after: $0.language) }
             }
             .keyboardShortcut("g", modifiers: [.command, .option])
+            Divider()
+            Button("Set Price Paid…") { adding?.pricing = adding?.recent.first?.id }
+                .keyboardShortcut("p", modifiers: [.command, .option])
         }
     }
 
@@ -89,7 +92,7 @@ struct WorkspaceCommands: Commands {
 
     private func export() {
         guard let workspace else { return }
-        workspace.collection.commitNotes()
+        workspace.collection.commitDrafts()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())

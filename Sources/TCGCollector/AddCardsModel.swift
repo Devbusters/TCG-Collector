@@ -54,6 +54,8 @@ final class AddCardsModel {
 
     private(set) var recent: [Addition] = []
     private(set) var message: Message?
+    /// The added card whose price is being typed, if any.
+    var pricing: UUID?
 
     private let settings: UserDefaults
     /// The query that `results` and `selection` belong to.
@@ -313,9 +315,28 @@ final class AddCardsModel {
         change(last, to: details)
     }
 
+    /// Saves what was paid, in the currency prices are shown in. Empty text removes it.
+    /// - Returns: false if the text isn't an amount.
+    func setPaid(_ text: String, for addition: Addition) -> Bool {
+        let isEmpty = text.trimmingCharacters(in: .whitespaces).isEmpty
+        let cents = Currency.cents(from: text)
+        guard isEmpty || cents != nil else { return false }
+        var details = addition.details
+        details.paid = cents.map { Paid(cents: $0, currency: session.currency.rawValue) }
+        change(addition, to: details)
+        return true
+    }
+
+    func paid(_ details: CopyDetails) -> String? {
+        details.paid.flatMap { paid in
+            Currency(rawValue: paid.currency).map { "paid \($0.format(paid.cents) as String)" }
+        }
+    }
+
     func describe(_ details: CopyDetails) -> String {
-        [game.name(ofCondition: details.condition), game.name(ofLanguage: details.language),
-         game.name(ofFinish: details.finish)].joined(separator: ", ")
+        ([game.name(ofCondition: details.condition), game.name(ofLanguage: details.language),
+          game.name(ofFinish: details.finish)] + [paid(details)].compactMap { $0 })
+            .joined(separator: ", ")
     }
 
     func finish(after current: String, in available: [String]) -> String {

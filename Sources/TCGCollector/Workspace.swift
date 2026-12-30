@@ -13,7 +13,7 @@ final class Workspace {
     }
 
     var screen = Screen.add {
-        didSet { if screen != oldValue { collection.commitNotes() } }
+        didSet { if screen != oldValue { collection.commitDrafts() } }
     }
     let session: CollectionSession
     let addCards: AddCardsModel
@@ -45,7 +45,7 @@ final class Workspace {
     }
 
     func showDetails(of printing: Printing) {
-        collection.commitNotes()
+        collection.commitDrafts()
         detail = CardDetailModel(printing: printing, catalogue: catalogue, session: session)
     }
 
@@ -69,7 +69,7 @@ final class Workspace {
     }
 
     func prepareToQuit() {
-        collection.commitNotes()
+        collection.commitDrafts()
         session.backUpNow()
     }
 }

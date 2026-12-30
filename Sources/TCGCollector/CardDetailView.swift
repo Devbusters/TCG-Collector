@@ -84,9 +84,21 @@ struct CardDetailView: View {
                 Text("You don't own this printing.").foregroundStyle(.secondary)
             }
             ForEach(entries) { entry in
-                Text("You own \(entry.quantity): \(game.name(ofCondition: entry.details.condition)), \(game.name(ofLanguage: entry.details.language)), \(game.name(ofFinish: entry.details.finish))")
+                HStack {
+                    Text("You own \(entry.quantity): \(game.name(ofCondition: entry.details.condition)), \(game.name(ofLanguage: entry.details.language)), \(game.name(ofFinish: entry.details.finish))\(paid(entry))")
+                    if let change = PriceChange(
+                        paid: entry.details.paid, card: model.current, finish: entry.details.finish) {
+                        PriceChangeLabel(change: change)
+                    }
+                }
             }
         }
+    }
+
+    private func paid(_ entry: CollectionEntry) -> String {
+        guard let paid = entry.details.paid, let currency = Currency(rawValue: paid.currency)
+        else { return "" }
+        return ", paid \(currency.format(paid.cents) as String)"
     }
 
     private var printings: some View {

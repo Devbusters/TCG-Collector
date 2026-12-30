@@ -73,9 +73,13 @@ struct CollectionView: View {
             let value = "\(cards), worth \(model.session.currency.format(totals.value) as String)"
             return totals.unpriced == 0 ? value : "\(value) plus \(totals.unpriced.formatted()) without a price"
         }
-        return model.isFiltered
+        let shown = model.isFiltered ? model.visibleTotals : model.totals
+        let change = shown.change.map {
+            " \($0.text) since you bought them, counting \(shown.compared.formatted()) of \(shown.cards.formatted())."
+        } ?? ""
+        return (model.isFiltered
             ? "Showing \(describe(model.visibleTotals)). The whole collection is \(describe(model.totals))."
-            : describe(model.totals) + "."
+            : describe(model.totals) + ".") + change
     }
 }
 
@@ -144,6 +148,7 @@ private struct CollectionBar: View {
         case condition = "Condition"
         case quantity = "Quantity"
         case price = "Price"
+        case change = "Gain Since Bought"
         var id: Self { self }
 
         var order: KeyPathComparator<CollectionItem> {
@@ -155,6 +160,7 @@ private struct CollectionBar: View {
             case .condition: KeyPathComparator(\.conditionRank)
             case .quantity: KeyPathComparator(\.quantity, order: .reverse)
             case .price: KeyPathComparator(\.priceRank, order: .reverse)
+            case .change: KeyPathComparator(\.changeRank, order: .reverse)
             }
         }
     }
@@ -189,6 +195,15 @@ private struct CollectionTable: View {
                     .foregroundStyle(item.price == nil ? .secondary : .primary)
             }
             .width(min: 60, ideal: 80)
+            TableColumn("Change", value: \.changeRank) { item in
+                if let change = item.change {
+                    PriceChangeLabel(change: change)
+                } else if let paid = item.entry.details.paid {
+                    Text("Paid \((Currency(rawValue: paid.currency) ?? .euro).format(paid.cents) as String)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .width(min: 90, ideal: 150)
             TableColumn("Condition", value: \.conditionRank) {
                 Text(model.game.name(ofCondition: $0.entry.details.condition))
             }
@@ -263,9 +278,14 @@ private struct CollectionCell: View {
             Text([model.game.name(ofCondition: item.entry.details.condition), item.language, item.finish]
                 .joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(model.session.currency.format(item.price))
-                .font(.caption).monospacedDigit()
-                .foregroundStyle(item.price == nil ? .secondary : .primary)
+            HStack {
+                Text(model.session.currency.format(item.price))
+                    .monospacedDigit()
+                    .foregroundStyle(item.price == nil ? .secondary : .primary)
+                Spacer()
+                if let change = item.change { PriceChangeLabel(change: change, isShort: true) }
+            }
+            .font(.caption)
         }
         .padding(6)
         .background(isSelected ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),

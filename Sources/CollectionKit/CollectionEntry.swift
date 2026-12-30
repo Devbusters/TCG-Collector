@@ -25,16 +25,30 @@ public struct CardReference: Sendable, Equatable {
     }
 }
 
+/// What one copy cost, in the currency it was bought in.
+public struct Paid: Sendable, Equatable {
+    public var cents: Int
+    public var currency: String
+
+    public init(cents: Int, currency: String) {
+        self.cents = cents
+        self.currency = currency
+    }
+}
+
 /// What tells one copy of a printing from another.
 public struct CopyDetails: Sendable, Equatable {
     public var finish: String
     public var condition: String
     public var language: String
+    /// Nil if it isn't known.
+    public var paid: Paid?
 
-    public init(finish: String, condition: String, language: String) {
+    public init(finish: String, condition: String, language: String, paid: Paid? = nil) {
         self.finish = finish
         self.condition = condition
         self.language = language
+        self.paid = paid
     }
 }
 

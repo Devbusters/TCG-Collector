@@ -11,12 +11,24 @@ final class CollectionModel {
         /// In cents. Leaves out cards without a price, which are counted in `unpriced`.
         var value = 0
         var unpriced = 0
+        /// How the cards bought in the chosen currency compare with what they cost. Nil if
+        /// there are none with both prices.
+        var change: PriceChange?
+        /// How many cards `change` counts.
+        var compared = 0
 
-        init(_ items: [CollectionItem]) {
+        init(_ items: [CollectionItem], currency: Currency) {
             cards = items.reduce(0) { $0 + $1.quantity }
             printings = Set(items.map(\.entry.card.sourceID)).count
             value = items.reduce(0) { $0 + ($1.price ?? 0) * $1.quantity }
             unpriced = items.reduce(0) { $0 + ($1.price == nil ? $1.quantity : 0) }
+            for item in items {
+                guard let one = item.change, one.currency == currency else { continue }
+                change = PriceChange(
+                    paid: (change?.paid ?? 0) + one.paid * item.quantity,
+                    now: (change?.now ?? 0) + one.now * item.quantity, currency: currency)
+                compared += item.quantity
+            }
         }
     }
 
@@ -40,8 +52,8 @@ final class CollectionModel {
     private(set) var items: [CollectionItem] = []
     /// The items that match the search and filters, in order.
     private(set) var visible: [CollectionItem] = []
-    private(set) var totals = Totals([])
-    private(set) var visibleTotals = Totals([])
+    private(set) var totals = Totals([], currency: .euro)
+    private(set) var visibleTotals = Totals([], currency: .euro)
     /// Sets with cards in the collection, by name.
     private(set) var ownedSets: [(code: String, name: String)] = []
     private(set) var hasLoaded = false
@@ -49,12 +61,13 @@ final class CollectionModel {
     // MARK: Editing
 
     var selection: Set<Int64> = [] {
-        didSet { if selection != oldValue { commitNotes() } }
+        didSet { if selection != oldValue { commitDrafts() } }
     }
     private(set) var message: AddCardsModel.Message?
 
     private var edits: [(name: String, edit: CollectionEdit)] = []
     private var notesDraft: (id: Int64, text: String)?
+    private var paidDraft: (ids: Set<Int64>, copies: Int?, currency: Currency, text: String)?
     private var knownCards: [String: CataloguedCard] = [:]
     private var loadedRevision: Int?
     private var loadedCurrency: Currency?
@@ -105,7 +118,7 @@ final class CollectionModel {
             CollectionItem(entry: $0, card: knownCards[$0.card.sourceID], game: game,
                            currency: session.currency)
         }
-        totals = Totals(items)
+        totals = Totals(items, currency: session.currency)
         ownedSets = Dictionary(items.map { ($0.entry.card.setCode, $0.entry.card.setName) }) { first, _ in first }
             .map { (code: $0.key, name: $0.value) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -120,7 +133,7 @@ final class CollectionModel {
         // Ties are broken by set and number, so the order never looks random.
         visible = items.filter { filters.matches($0) && $0.matches(words) }
             .sorted(using: sortOrder + [KeyPathComparator(\.setAndNumber, comparator: String.StandardComparator.lexical), KeyPathComparator(\.id)])
-        visibleTotals = Totals(visible)
+        visibleTotals = Totals(visible, currency: session.currency)
         // Editing something that can't be seen would be a nasty surprise.
         let shown = Set(visible.map(\.id))
         if !selection.isSubset(of: shown) { selection.formIntersection(shown) }
@@ -202,7 +215,7 @@ final class CollectionModel {
         _ name: String, copies: Int? = nil,
         _ change: (inout CollectionEntry, CollectionItem) -> Void
     ) {
-        commitNotes()
+        commitDrafts()
         let targets = selected
         guard !targets.isEmpty else { return }
         apply(name, to: targets, copies: copies, change)
@@ -237,19 +250,70 @@ final class CollectionModel {
         }
     }
 
+    // MARK: - Price paid
+
+    /// The currency a price typed for the selected cards is in: the one they were bought in, or
+    /// the one prices are shown in.
+    var paidCurrency: Currency {
+        let used = Set(selected.map(\.entry.details.paid?.currency))
+        return used.count == 1 ? used.first!.flatMap(Currency.init) ?? session.currency
+            : session.currency
+    }
+
+    /// What was paid for each selected card, as typed. Empty if they differ.
+    var paidText: String {
+        if let paidDraft, paidDraft.ids == selection { return paidDraft.text }
+        let paid = Set(selected.map(\.entry.details.paid?.cents))
+        return paid.count == 1 && hasOnePaidCurrency ? paid.first!.map(Currency.typed) ?? "" : ""
+    }
+
+    /// Whether the selected cards cost different amounts.
+    var paidIsMixed: Bool {
+        Set(selected.map(\.entry.details.paid?.cents)).count > 1 || !hasOnePaidCurrency
+    }
+
+    private var hasOnePaidCurrency: Bool {
+        Set(selected.map(\.entry.details.paid?.currency)).count == 1
+    }
+
+    func draftPaid(_ text: String, copies: Int? = nil) {
+        // The field also reports its text when nothing was typed.
+        guard text != paidText else { return }
+        paidDraft = (selection, copies, paidDraft?.currency ?? paidCurrency, text)
+    }
+
+    private func commitPaid() {
+        guard let draft = paidDraft else { return }
+        paidDraft = nil
+        let targets = items.filter { draft.ids.contains($0.id) }
+        let isEmpty = draft.text.trimmingCharacters(in: .whitespaces).isEmpty
+        let cents = Currency.cents(from: draft.text)
+        guard isEmpty || cents != nil else {
+            message = .init(text: "“\(draft.text)” isn't an amount, so the price paid wasn't changed.", isProblem: true)
+            return
+        }
+        let paid = cents.map { Paid(cents: $0, currency: draft.currency.rawValue) }
+        apply("Price Change", to: targets, copies: draft.copies) { entry, _ in entry.details.paid = paid }
+    }
+
     // MARK: - Notes
 
-    /// Notes are saved when the typing is done, not at each key.
+    /// Saves what's being typed, once the typing is done rather than at each key.
+    func commitDrafts() {
+        commitNotes()
+        commitPaid()
+    }
+
     func notes(for item: CollectionItem) -> String {
         notesDraft?.id == item.id ? notesDraft!.text : item.entry.notes
     }
 
     func draftNotes(_ text: String, for item: CollectionItem) {
-        if notesDraft?.id != item.id { commitNotes() }
+        if notesDraft?.id != item.id { commitDrafts() }
         notesDraft = (item.id, text)
     }
 
-    func commitNotes() {
+    private func commitNotes() {
         guard let draft = notesDraft else { return }
         notesDraft = nil
         guard let item = items.first(where: { $0.id == draft.id }),
@@ -262,7 +326,7 @@ final class CollectionModel {
     var undoName: String? { edits.last?.name }
 
     func undo() {
-        commitNotes()
+        commitDrafts()
         guard let last = edits.popLast() else { return }
         do {
             try session.save { try $0.undo(last.edit) }

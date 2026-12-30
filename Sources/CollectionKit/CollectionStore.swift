@@ -35,7 +35,19 @@ public struct CollectionStore: Sendable {
         guard try !database.read(migrator.hasBeenSuperseded) else {
             throw CollectionError.newerVersion
         }
+        try backUpBeforeUpgrade(migrator)
         try migrator.migrate(database)
+    }
+
+    /// Keeps a copy of a collection from an earlier version, apart from the daily backups, which
+    /// are replaced in time.
+    private func backUpBeforeUpgrade(_ migrator: DatabaseMigrator) throws {
+        let (done, isCurrent) = try database.read {
+            (try migrator.appliedIdentifiers($0).count, try migrator.hasCompletedMigrations($0))
+        }
+        guard done > 0, !isCurrent else { return }
+        try FileManager.default.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        try copy(to: backupFolder.appending(path: "before-upgrade-from-\(done).sqlite"))
     }
 
     private static var migrator: DatabaseMigrator {
@@ -60,6 +72,41 @@ public struct CollectionStore: Sendable {
                     notes TEXT NOT NULL DEFAULT '',
                     UNIQUE (game, source, source_id, finish, condition, language)
                 );
+                """)
+        }
+        migrator.registerMigration("2 price paid") { db in
+            // The rule for which copies are identical is part of the table, so it's made again.
+            // It now includes the price. An unknown price counts as a price of its own.
+            try db.execute(sql: """
+                CREATE TABLE new_entry (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    card_name TEXT NOT NULL,
+                    set_code TEXT NOT NULL,
+                    set_name TEXT NOT NULL,
+                    collector_number TEXT NOT NULL,
+                    finish TEXT NOT NULL,
+                    condition TEXT NOT NULL,
+                    language TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK (quantity > 0),
+                    added_at DATETIME NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    paid_cents INTEGER CHECK (paid_cents >= 0),
+                    paid_currency TEXT,
+                    CHECK ((paid_cents IS NULL) = (paid_currency IS NULL))
+                );
+                INSERT INTO new_entry (id, game, source, source_id, card_name, set_code, set_name,
+                    collector_number, finish, condition, language, quantity, added_at, notes)
+                SELECT id, game, source, source_id, card_name, set_code, set_name,
+                    collector_number, finish, condition, language, quantity, added_at, notes
+                FROM entry;
+                DROP TABLE entry;
+                ALTER TABLE new_entry RENAME TO entry;
+                CREATE UNIQUE INDEX entry_identity ON entry (
+                    game, source, source_id, finish, condition, language,
+                    ifnull(paid_cents, -1), ifnull(paid_currency, ''));
                 """)
         }
         return migrator
@@ -192,22 +239,26 @@ public struct CollectionStore: Sendable {
         try Row.fetchOne(db, sql: """
             SELECT * FROM entry WHERE game = ? AND source = ? AND source_id = ?
                 AND finish = ? AND condition = ? AND language = ?
+                AND paid_cents IS ? AND paid_currency IS ?
             """, arguments: [
                 entry.card.game, entry.card.source, entry.card.sourceID,
                 entry.details.finish, entry.details.condition, entry.details.language,
+                entry.details.paid?.cents, entry.details.paid?.currency,
             ]).map(Self.entry)
     }
 
     private static func insert(_ entry: CollectionEntry, id: Int64?, in db: Database) throws {
         try db.execute(sql: """
             INSERT INTO entry (id, game, source, source_id, card_name, set_code, set_name,
-                collector_number, finish, condition, language, quantity, added_at, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                collector_number, finish, condition, language, quantity, added_at, notes,
+                paid_cents, paid_currency)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, arguments: [
                 id, entry.card.game, entry.card.source, entry.card.sourceID, entry.card.name,
                 entry.card.setCode, entry.card.setName, entry.card.collectorNumber,
                 entry.details.finish, entry.details.condition, entry.details.language,
                 entry.quantity, entry.addedAt, entry.notes,
+                entry.details.paid?.cents, entry.details.paid?.currency,
             ])
     }
 
@@ -216,15 +267,17 @@ public struct CollectionStore: Sendable {
     ) throws -> CollectionEntry {
         let row = try Row.fetchOne(db, sql: """
             INSERT INTO entry (game, source, source_id, card_name, set_code, set_name,
-                collector_number, finish, condition, language, quantity, added_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (game, source, source_id, finish, condition, language)
+                collector_number, finish, condition, language, quantity, added_at,
+                paid_cents, paid_currency)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (game, source, source_id, finish, condition, language,
+                    ifnull(paid_cents, -1), ifnull(paid_currency, ''))
                 DO UPDATE SET quantity = quantity + excluded.quantity
             RETURNING *
             """, arguments: [
                 card.game, card.source, card.sourceID, card.name, card.setCode, card.setName,
                 card.collectorNumber, details.finish, details.condition, details.language,
-                count, date,
+                count, date, details.paid?.cents, details.paid?.currency,
             ])
         return entry(row!) // RETURNING always gives the row that was written
     }
@@ -255,7 +308,8 @@ public struct CollectionStore: Sendable {
                 name: row["card_name"], setCode: row["set_code"], setName: row["set_name"],
                 collectorNumber: row["collector_number"]),
             details: CopyDetails(
-                finish: row["finish"], condition: row["condition"], language: row["language"]),
+                finish: row["finish"], condition: row["condition"], language: row["language"],
+                paid: (row["paid_cents"] as Int?).map { Paid(cents: $0, currency: row["paid_currency"]) }),
             quantity: row["quantity"],
             addedAt: row["added_at"],
             notes: row["notes"])
@@ -280,16 +334,20 @@ public struct CollectionStore: Sendable {
 
         let day = now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         let backup = backupFolder.appending(path: "collection-\(day).sqlite")
+        try copy(to: backup)
+        for old in try backups().dropLast(Self.backupsKept) { try files.removeItem(at: old) }
+    }
+
+    private func copy(to backup: URL) throws {
         let unfinished = backupFolder.appending(path: "unfinished.sqlite")
-        try? files.removeItem(at: unfinished)
+        try? FileManager.default.removeItem(at: unfinished)
         try database.writeWithoutTransaction { db in
             try db.execute(sql: "VACUUM INTO ?", arguments: [unfinished.path])
         }
-        // Renaming replaces today's earlier backup in one step.
+        // Renaming replaces an earlier copy with this name in one step.
         guard rename(unfinished.path, backup.path) == 0 else {
             throw CocoaError(.fileWriteUnknown)
         }
-        for old in try backups().dropLast(Self.backupsKept) { try files.removeItem(at: old) }
     }
 
     /// When the collection was last backed up.

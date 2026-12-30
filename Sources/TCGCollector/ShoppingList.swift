@@ -113,13 +113,7 @@ final class ShoppingListModel: Identifiable {
     }
 
     /// In cents, or nil if nothing usable is typed.
-    var limit: Int? {
-        let text = limitText.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")
-        guard text.wholeMatch(of: /\d{1,7}(\.\d{0,2})?/) != nil,
-              let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
-        else { return nil }
-        return NSDecimalNumber(decimal: amount * 100).intValue
-    }
+    var limit: Int? { Currency.cents(from: limitText) }
 
     var limitIsUnclear: Bool {
         !limitText.trimmingCharacters(in: .whitespaces).isEmpty && limit == nil

@@ -45,6 +45,7 @@ struct CollectionInspector: View {
             picker("Condition", items, \.condition, model.game.conditions) { model.setCondition($0, copies: copies) }
             picker("Language", items, \.language, model.game.languages) { model.setLanguage($0, copies: copies) }
             picker("Finish", items, \.finish, finishes(items)) { model.setFinish($0, copies: copies) }
+            paidField
             if items.count == 1 {
                 Stepper("Quantity: \(items[0].quantity)", value: Binding {
                     items[0].quantity
@@ -53,7 +54,7 @@ struct CollectionInspector: View {
                     model.notes(for: items[0])
                 } set: { model.draftNotes($0, for: items[0]) }, axis: .vertical)
                     .lineLimit(2...6)
-                    .onSubmit { model.commitNotes() }
+                    .onSubmit { model.commitDrafts() }
             }
             Button("Remove from Collection…", role: .destructive) { isConfirming = true }
                 .confirmationDialog(removalTitle(items), isPresented: $isConfirming) {
@@ -62,6 +63,20 @@ struct CollectionInspector: View {
                     Text("You can undo this with ⌘Z until you quit.")
                 }
         }
+    }
+
+    private var paidField: some View {
+        HStack {
+            Text("Paid for each")
+            TextField(model.paidIsMixed ? "Different prices" : "Not set", text: Binding {
+                model.paidText
+            } set: { model.draftPaid($0, copies: copies) })
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { model.commitDrafts() }
+                .accessibilityLabel("Price paid for each copy")
+            Text(model.paidCurrency.symbol)
+        }
+        .help("Press Return to save, or empty it to remove the price. To change the currency, remove the price, choose € or $ at the top of the window, then type it again.")
     }
 
     private var copies: Int? { changesOneCopy ? 1 : nil }
@@ -74,15 +89,17 @@ struct CollectionInspector: View {
             Text("\(card.setName), \(card.setCode.uppercased()) \(card.collectorNumber)")
                 .foregroundStyle(.secondary)
             Text(price(items[0]))
+            if let change = items[0].change { PriceChangeLabel(change: change) }
             if let printing = items[0].card?.printing {
                 Button("Card Details") { showDetails(printing) }.help("⌘I")
             }
         } else {
-            let totals = CollectionModel.Totals(items)
+            let totals = CollectionModel.Totals(items, currency: model.session.currency)
             Text("\(totals.cards) cards selected").font(.headline)
             Text(totals.unpriced == 0
                  ? "Worth \(model.session.currency.format(totals.value) as String)"
                  : "Worth \(model.session.currency.format(totals.value) as String), plus \(totals.unpriced) without a price")
+            if let change = totals.change { PriceChangeLabel(change: change) }
             Text("Changes apply to all of them.").foregroundStyle(.secondary)
         }
     }

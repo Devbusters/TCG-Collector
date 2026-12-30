@@ -269,7 +269,7 @@ private struct RecentList: View {
 }
 
 private struct RecentRow: View {
-    var model: AddCardsModel
+    @Bindable var model: AddCardsModel
     var addition: Addition
 
     var body: some View {
@@ -281,6 +281,19 @@ private struct RecentRow: View {
                 Text(model.describe(addition.details)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            Button {
+                model.pricing = addition.id
+            } label: {
+                Label("Set the price paid for \(addition.printing.name)", systemImage: "tag")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .help("Set the price paid (⌥⌘P for the last card)")
+            .popover(isPresented: Binding { model.pricing == addition.id } set: {
+                if !$0, model.pricing == addition.id { model.pricing = nil }
+            }) {
+                PaidPopover(model: model, addition: addition)
+            }
             Menu {
                 DetailPickers(game: model.game, finishes: addition.printing.finishes,
                               details: Binding { addition.details } set: { model.change(addition, to: $0) })
@@ -296,5 +309,41 @@ private struct RecentRow: View {
             .fixedSize()
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Asks what a card cost. Return saves it and goes back to typing cards.
+private struct PaidPopover: View {
+    var model: AddCardsModel
+    var addition: Addition
+    @State private var text = ""
+    @State private var isUnclear = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("Price paid for \(addition.printing.name)")
+            HStack {
+                TextField("Not set", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isFocused)
+                    .onSubmit(save)
+                Text(model.session.currency.symbol)
+                Button("Save", action: save)
+            }
+            if isUnclear { Text("Type an amount, like 2.50").font(.caption).foregroundStyle(.orange) }
+        }
+        .padding()
+        .frame(width: 260)
+        .onAppear {
+            if let paid = addition.details.paid, paid.currency == model.session.currency.rawValue {
+                text = Currency.typed(paid.cents)
+            }
+            isFocused = true
+        }
+    }
+
+    private func save() {
+        if model.setPaid(text, for: addition) { model.pricing = nil } else { isUnclear = true }
     }
 }

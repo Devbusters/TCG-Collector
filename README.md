@@ -30,7 +30,11 @@ Only changes are saved, and nothing is deleted. Expect it to grow by about 200 M
 
 ## Your collection
 
-Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
+Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Before a new version changes how the collection is stored, it also saves a `before-upgrade` copy there, which it never deletes. Earlier versions can't open an upgraded collection. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
+
+## Price paid
+
+You can record what you paid for a card, on the add screen or in the collection's side panel. An arrow then shows how that compares with today's price, in the currency you paid in. Copies bought at different prices are separate entries.
 
 ## Sets
 
@@ -53,6 +57,7 @@ On the add screen:
 | ⌘1 to ⌘7 | condition for new cards, Mint to Poor |
 | ⌘F, ⌘G | next finish, next language for new cards |
 | ⌥ with any of those ⌘ number, F or G keys | correct the last card instead |
+| ⌥⌘P | set the price paid for the last card |
 | ⌘D | add another copy of the last card |
 | ⌘Z | undo the last card |
 
