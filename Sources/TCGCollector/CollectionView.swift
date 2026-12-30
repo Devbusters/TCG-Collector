@@ -4,10 +4,26 @@ import SwiftUI
 
 struct CollectionView: View {
     @Bindable var model: CollectionModel
+    var sets: SetsModel
     var addCards: () -> Void
     var showDetails: (Printing) -> Void
 
     var body: some View {
+        if model.layout == .sets {
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    LayoutPicker(model: model)
+                }
+                .padding()
+                SetsView(model: sets, showDetails: showDetails)
+            }
+        } else {
+            cards
+        }
+    }
+
+    private var cards: some View {
         HSplitView {
             VStack(spacing: 0) {
                 CollectionBar(model: model)
@@ -43,7 +59,7 @@ struct CollectionView: View {
             } actions: {
                 Button("Show All Cards") { model.showAll() }
             }
-        } else if model.showsTable {
+        } else if model.layout == .table {
             CollectionTable(model: model, showDetails: showDetails)
         } else {
             CollectionGrid(model: model, showDetails: showDetails)
@@ -63,6 +79,21 @@ struct CollectionView: View {
     }
 }
 
+private struct LayoutPicker: View {
+    @Bindable var model: CollectionModel
+
+    var body: some View {
+        Picker("View", selection: $model.layout) {
+            Text("Images").tag(CollectionModel.Layout.images)
+            Text("Table").tag(CollectionModel.Layout.table)
+            Text("Sets").tag(CollectionModel.Layout.sets)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
 private struct CollectionBar: View {
     @Bindable var model: CollectionModel
 
@@ -79,14 +110,7 @@ private struct CollectionBar: View {
                     .pickerStyle(.inline)
                 }
                 .fixedSize()
-                Picker("View", selection: $model.showsTable) {
-                    Label("Images", systemImage: "square.grid.2x2").tag(false)
-                    Label("Table", systemImage: "list.bullet").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelStyle(.iconOnly)
-                .labelsHidden()
-                .fixedSize()
+                LayoutPicker(model: model)
             }
             HStack {
                 filter("Set", $model.filters.setCode, model.ownedSets.map { ($0.code, $0.name) })

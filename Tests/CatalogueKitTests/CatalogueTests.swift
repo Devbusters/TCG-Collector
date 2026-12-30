@@ -88,6 +88,24 @@ import Samples
         #expect(sets.count == 8)
     }
 
+    @Test func countsHowMuchOfEachSetIsOwned() async throws {
+        // A second printing of the Bolt in the same set.
+        let extra = SampleCards.cards[1].replacing("146", with: "147")
+        let file = try write(SampleCards.cards + [extra], name: "extra.gz")
+        let catalogue = try await CatalogueStore(folder: folder).replace(with: file, sourceDate: date)
+        func m10(_ owned: [String]) async throws -> SetProgress? {
+            try await catalogue.setProgress(owned: owned).first { $0.id == "m10" }
+        }
+        let none = try #require(try await m10([]))
+        #expect(none.printings == 3 && none.ownedPrintings == 0)
+        #expect(none.cards == 2 && none.ownedCards == 0)
+        let both = try #require(try await m10(["m10-146", "m10-147", "lea-161", "gone"]))
+        #expect(both.printings == 3 && both.ownedPrintings == 2)
+        #expect(both.cards == 2 && both.ownedCards == 1)
+        let sets = try await catalogue.sets()
+        #expect(try await catalogue.setProgress(owned: []).map(\.set) == sets)
+    }
+
     @Test func findsNamesWithPunctuationAndAccents() async throws {
         let catalogue = try await sample()
         for query in ["urza's", "urzas tower", "urza’s tower", "Urza's Tower\""] {
@@ -176,6 +194,10 @@ import Samples
             print("everything in", set ?? "any set", time, found.count, found.first?.name ?? "-", found.first?.releasedAt ?? "-")
             #expect(time < .milliseconds(100), "\(set ?? "any set")")
         }
+        let owned = try await catalogue.search("", inSet: "plst").printings.map(\.id)
+        let time = try await clock.measure { _ = try await catalogue.setProgress(owned: owned) }
+        print("set progress", time)
+        #expect(time < .milliseconds(500))
     }
 
     /// Set TCG_LIVE_FOLDER to download today's catalogue from Scryfall into that folder.

@@ -32,6 +32,10 @@ Only changes are saved, and nothing is deleted. Expect it to grow by about 200 M
 
 Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
 
+## Sets
+
+**Collection > Sets** shows how much of each set you have. It counts every printing, including showcase and borderless versions; **Unique cards only** counts each different card once. Foil and nonfoil copies of a printing count as one.
+
 ## Keyboard
 
 ⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, and ⌘, opens Settings. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.

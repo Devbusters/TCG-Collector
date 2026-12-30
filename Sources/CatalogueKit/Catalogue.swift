@@ -67,6 +67,40 @@ public struct Catalogue: Sendable {
         }
     }
 
+    /// Every set, newest first, with how much of it these printings make up.
+    /// - Parameter owned: the source's IDs of the printings in the collection.
+    public func setProgress(owned: [String]) async throws -> [SetProgress] {
+        let list = String(decoding: try JSONEncoder().encode(owned), as: UTF8.self)
+        return try await database.read { db in
+            try Row.fetchAll(db, sql: """
+                WITH size AS (
+                    SELECT set_id, count(*) AS printings, count(DISTINCT card_id) AS cards
+                    FROM printing GROUP BY set_id
+                ), owned AS (
+                    SELECT set_id, count(DISTINCT printing.id) AS printings,
+                        count(DISTINCT card_id) AS cards
+                    FROM json_each(?) AS wanted
+                    JOIN printing ON printing.source = '\(CatalogueImporter.source)'
+                        AND printing.source_id = wanted.value
+                    GROUP BY set_id
+                )
+                SELECT card_set.code, card_set.name, card_set.released_at,
+                    size.printings, size.cards,
+                    coalesce(owned.printings, 0) AS owned_printings,
+                    coalesce(owned.cards, 0) AS owned_cards
+                FROM card_set
+                JOIN size ON size.set_id = card_set.id
+                LEFT JOIN owned ON owned.set_id = card_set.id
+                ORDER BY card_set.released_at DESC, card_set.name
+                """, arguments: [list]).map {
+                    SetProgress(
+                        set: CardSet(code: $0["code"], name: $0["name"], releasedAt: $0["released_at"]),
+                        printings: $0["printings"], ownedPrintings: $0["owned_printings"],
+                        cards: $0["cards"], ownedCards: $0["owned_cards"])
+                }
+        }
+    }
+
     /// Looks up printings by the source's ID. IDs the catalogue doesn't have are left out.
     public func cards(withIDs ids: [String]) async throws -> [String: CataloguedCard] {
         let list = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)

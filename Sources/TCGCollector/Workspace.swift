@@ -18,6 +18,7 @@ final class Workspace {
     let session: CollectionSession
     let addCards: AddCardsModel
     let collection: CollectionModel
+    let sets: SetsModel
     /// The card whose details are open, if any.
     var detail: CardDetailModel?
     private(set) var catalogue: Catalogue
@@ -31,13 +32,15 @@ final class Workspace {
         addCards = AddCardsModel(
             catalogue: catalogue, session: session, sets: sets, settings: settings)
         collection = CollectionModel(catalogue: catalogue, session: session)
+        self.sets = SetsModel(catalogue: catalogue, session: session, settings: settings)
     }
 
     /// Moves every screen to a newer catalogue, without losing what's typed or selected.
     func use(_ new: Catalogue) async throws {
-        let sets = try await new.sets()
+        let newSets = try await new.sets()
         try await collection.use(new)
-        addCards.use(new, sets: sets)
+        addCards.use(new, sets: newSets)
+        sets.use(new)
         catalogue = new
     }
 
@@ -48,13 +51,20 @@ final class Workspace {
 
     /// Opens the details of the selected card on either screen.
     func showSelectedDetails() {
-        let printing = screen == .add
-            ? addCards.selectedPrinting : collection.selected.first?.card?.printing
+        let printing = switch screen {
+        case .add: addCards.selectedPrinting
+        case .collection where collection.layout == .sets: sets.selectedPrinting
+        case .collection: collection.selected.first?.card?.printing
+        }
         if let printing { showDetails(of: printing) }
     }
 
     func undo() {
-        if screen == .add { addCards.undoLast() } else { collection.undo() }
+        switch screen {
+        case .add: addCards.undoLast()
+        case .collection where collection.layout == .sets: return // nothing changes there
+        case .collection: collection.undo()
+        }
         addCards.refreshRecent()
     }
 

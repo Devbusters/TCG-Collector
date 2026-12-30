@@ -10,6 +10,8 @@ final class MemorySettings: UserDefaults {
     private var values: [String: Any] = [:]
     override func set(_ value: Any?, forKey key: String) { values[key] = value }
     override func string(forKey key: String) -> String? { values[key] as? String }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
 }
 
 @MainActor @Suite final class AddCardsModelTests {

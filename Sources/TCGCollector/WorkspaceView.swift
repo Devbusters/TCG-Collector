@@ -20,6 +20,7 @@ struct WorkspaceView: View {
             case .collection:
                 CollectionView(
                     model: workspace.collection,
+                    sets: workspace.sets,
                     addCards: { workspace.screen = .add },
                     showDetails: { workspace.showDetails(of: $0) })
             }

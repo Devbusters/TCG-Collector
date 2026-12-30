@@ -31,7 +31,11 @@ final class CollectionModel {
     var sortOrder = [KeyPathComparator(\CollectionItem.addedAt, order: .reverse)] {
         didSet { if sortOrder != oldValue { arrange() } }
     }
-    var showsTable = false
+    enum Layout { case images, table, sets }
+    var layout = Layout.images {
+        // The sets have no side panel, so nothing there should stay selected out of sight.
+        didSet { if layout == .sets { selection = [] } }
+    }
 
     private(set) var items: [CollectionItem] = []
     /// The items that match the search and filters, in order.
