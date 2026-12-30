@@ -1,23 +1,38 @@
-name: Build
+name: Release
 
+# Run by hand: Actions > Release > Run workflow. It builds the newest version tag.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
-permissions:
-  contents: read
+concurrency: release
 
 jobs:
-  build:
+  release:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write # creates the release
     env:
-      VERSION: 0.1.${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags and history, to find the newest version
+
+      - name: Check out the newest version tag
+        run: |
+          tag="$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)"
+          if [ -z "$tag" ]; then
+            echo "::error::There is no version tag. Push one first, such as v0.2.0."
+            exit 1
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::$tag is already released. Push a newer version tag first."
+            exit 1
+          fi
+          git checkout --quiet "$tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
 
       - name: Test
         run: bash scripts/test.sh
@@ -26,11 +41,8 @@ jobs:
         run: bash scripts/build-dmg.sh "$VERSION"
 
       - name: Create release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" "dist/TCG-Collector-$VERSION.dmg" \
-            --target "$GITHUB_SHA" \
+          gh release create "$TAG" "dist/TCG-Collector-$VERSION.dmg" \
+            --verify-tag \
             --title "TCG Collector $VERSION" \
             --generate-notes

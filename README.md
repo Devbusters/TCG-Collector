@@ -36,6 +36,11 @@ Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite
 
 ## Releases
 
-Every merge to `main` builds the app and publishes a release with a DMG. Pull requests are built but not released.
+Nothing is built automatically. To publish a version:
+
+1. Tag the commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`
+2. On GitHub, open **Actions > Release** and choose **Run workflow**.
+
+The workflow tests and builds the newest version tag, then publishes a release with its DMG. It stops if that tag is already released.
 
 The app is for Apple silicon and isn't notarized, so macOS blocks a downloaded copy the first time. Try to open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
