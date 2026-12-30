@@ -1,0 +1,33 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: write # creates the release
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build app and DMG
+        run: bash scripts/build-dmg.sh "$VERSION"
+
+      - name: Create release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "dist/TCG-Collector-$VERSION.dmg" \
+            --target "$GITHUB_SHA" \
+            --title "TCG Collector $VERSION" \
+            --generate-notes

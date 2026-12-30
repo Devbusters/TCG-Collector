@@ -1,0 +1,46 @@
+#!/bin/bash
+# Build dist/TCG Collector.app and dist/TCG-Collector-<version>.dmg.
+# Usage: bash scripts/build-dmg.sh [version]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version="${1:-0.0.0}"
+name="TCG Collector"
+app="dist/$name.app"
+dmg="dist/TCG-Collector-$version.dmg"
+
+swift build -c release
+bin="$(swift build -c release --show-bin-path)/TCGCollector"
+
+rm -rf dist
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin" "$app/Contents/MacOS/TCGCollector"
+
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>TCGCollector</string>
+    <key>CFBundleIdentifier</key><string>io.github.diogofgm.tcg-collector</string>
+    <key>CFBundleName</key><string>$name</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+
+# Ad-hoc signature: enough to run on Apple silicon, but not notarized.
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+
+staging="$(mktemp -d)"
+trap 'rm -rf "$staging"' EXIT
+cp -R "$app" "$staging/"
+ln -s /Applications "$staging/Applications"
+hdiutil create -volname "$name" -srcfolder "$staging" -format UDZO -ov "$dmg"
+echo "Built $dmg"

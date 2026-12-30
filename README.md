@@ -1,0 +1,16 @@
+# TCG Collector
+
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: the app opens an empty window for now.
+
+## Build
+
+Needs macOS 15 or later and Swift 6 (Xcode or its command line tools).
+
+- Run it: `swift run`
+- Build the app and DMG into `dist/`: `bash scripts/build-dmg.sh 0.1.0`
+
+## Releases
+
+Every merge to `main` builds the app and publishes a release with a DMG. Pull requests are built but not released.
+
+The app is for Apple silicon and isn't notarized, so macOS blocks a downloaded copy the first time. Try to open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
