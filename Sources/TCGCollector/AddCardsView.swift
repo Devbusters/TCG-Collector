@@ -18,7 +18,7 @@ struct AddCardsView: View {
                 Divider()
                 ResultsGrid(model: model, showDetails: showDetails)
                 Divider()
-                Text("\(model.catalogue.info.printingCount) printings. Card data from Scryfall, \(model.catalogue.info.sourceDate, format: .dateTime.day().month().year()).")
+                Text("\(model.catalogue.info.printingCount) printings. Card data from Scryfall, \(model.catalogue.info.sourceDate.dayText).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(8)

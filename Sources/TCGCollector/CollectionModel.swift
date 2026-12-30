@@ -20,7 +20,7 @@ final class CollectionModel {
         }
     }
 
-    let catalogue: Catalogue
+    private(set) var catalogue: Catalogue
     let session: CollectionSession
     var game: Game { session.game }
 
@@ -81,6 +81,17 @@ final class CollectionModel {
             message = .init(text: error.localizedDescription, isProblem: true)
         }
         hasLoaded = true
+    }
+
+    /// Switches to a newer catalogue. Its cards are looked up first, so the screen never shows
+    /// them as missing.
+    func use(_ new: Catalogue) async throws {
+        let ids = Set(try session.entries().map(\.card.sourceID))
+        let found = try await new.cards(withIDs: Array(ids))
+        catalogue = new
+        knownCards = found
+        loadedRevision = nil
+        if hasLoaded { await refresh() }
     }
 
     private func load() throws {

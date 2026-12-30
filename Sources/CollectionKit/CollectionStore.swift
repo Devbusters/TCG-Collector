@@ -21,7 +21,7 @@ public enum CollectionError: LocalizedError, Equatable {
 /// The collection on disk. Every change is saved before its method returns.
 public struct CollectionStore: Sendable {
     public let file: URL
-    let backupFolder: URL
+    public let backupFolder: URL
     private let database: DatabaseQueue
 
     /// Opens the collection, creating it if there is none. A file that can't be read is
@@ -290,6 +290,11 @@ public struct CollectionStore: Sendable {
             throw CocoaError(.fileWriteUnknown)
         }
         for old in try backups().dropLast(Self.backupsKept) { try files.removeItem(at: old) }
+    }
+
+    /// When the collection was last backed up.
+    public var latestBackup: Date? {
+        (try? backups().last).flatMap { try? modificationDate($0) }
     }
 
     /// Oldest first.

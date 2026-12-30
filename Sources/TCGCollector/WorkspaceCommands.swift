@@ -1,5 +1,7 @@
+import AppKit
 import CollectionKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The menus. Every choice on the add screen has a shortcut. ⌘ sets what new cards get, and
 /// ⌥⌘ corrects the card just added.
@@ -23,10 +25,16 @@ struct WorkspaceCommands: Commands {
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") { undo() }.keyboardShortcut("z")
         }
+        CommandGroup(replacing: .importExport) {
+            Button("Export Collection as CSV…") { export() }.keyboardShortcut("e")
+        }
         CommandGroup(before: .toolbar) {
             Button("Add Cards") { workspace?.screen = .add }.keyboardShortcut("n")
             Button("Collection") { workspace?.screen = .collection }.keyboardShortcut("b")
             Button("Card Details") { workspace?.showSelectedDetails() }.keyboardShortcut("i")
+            Divider()
+            Button("Update Prices and Cards") { Task { await app.updateCatalogue() } }
+                .keyboardShortcut("u")
             Divider()
         }
         CommandMenu("New Cards") {
@@ -74,6 +82,23 @@ struct WorkspaceCommands: Commands {
         ForEach(Array(Game.magic.conditions.enumerated()), id: \.element.id) { index, condition in
             Button(condition.name) { choose(condition.id) }
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: modifiers)
+        }
+    }
+
+    private func export() {
+        guard let workspace else { return }
+        workspace.collection.commitNotes()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        panel.nameFieldStringValue = "TCG Collection \(day).csv"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try Data(workspace.session.csv().utf8).write(to: url, options: .atomic)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
         }
     }
 

@@ -23,8 +23,8 @@ final class AddCardsModel {
         var setCode: String?
     }
 
-    let catalogue: Catalogue
-    let sets: [CardSet]
+    private(set) var catalogue: Catalogue
+    private(set) var sets: [CardSet]
     let session: CollectionSession
     var game: Game { session.game }
 
@@ -84,6 +84,19 @@ final class AddCardsModel {
             language: saved("language", game.languages, "en"))
         lockedSet = sets.first { $0.code == settings.string(forKey: "lockedSet") }
         search()
+    }
+
+    /// Switches to a newer catalogue. Cards already found stay as they are, so a selection made
+    /// just before Return can't move to another card.
+    func use(_ new: Catalogue, sets: [CardSet]) {
+        catalogue = new
+        self.sets = sets
+        untyped = nil
+        if let set = sets.first(where: { $0.code == lockedSet?.code }), set != lockedSet {
+            lockedSet = set
+        } else if query.text.isEmpty, selection == nil {
+            search()
+        }
     }
 
     private func saveDefaults() {

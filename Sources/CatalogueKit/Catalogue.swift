@@ -4,6 +4,7 @@ import GRDB
 /// The card data on this Mac, opened for reading. It never needs the network.
 public struct Catalogue: Sendable {
     public let info: CatalogueInfo
+    let file: URL
     private let database: DatabaseQueue
 
     /// Returns nil if there's no catalogue at `url`, or one this version can't use.
@@ -20,6 +21,7 @@ public struct Catalogue: Sendable {
                       printingCount: row["printing_count"], sourceDate: row["source_date"])
               })
         else { return nil }
+        file = url
         self.database = database
         self.info = info
     }

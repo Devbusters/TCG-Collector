@@ -15,7 +15,7 @@ struct CollectionView: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 Text(summary)
-                    .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.formatted(date: .long, time: .omitted)). They don't allow for condition or language.")
+                    .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.dayText). They don't allow for condition or language.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(8)
@@ -174,9 +174,9 @@ private struct CollectionTable: View {
             TableColumn("Rarity", value: \.rarityRank) { Text($0.card?.printing.rarity.capitalized ?? "") }
                 .width(min: 60, ideal: 80)
             TableColumn("Added", value: \.addedAt) {
-                Text($0.addedAt, format: .dateTime.day().month().year())
+                Text($0.addedAt.dayText)
             }
-            .width(min: 80, ideal: 100)
+            .width(min: 80, ideal: 120)
         }
         .contextMenu(forSelectionType: Int64.self) { ids in
             if let printing = printing(ids) {

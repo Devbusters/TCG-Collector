@@ -20,7 +20,7 @@ final class Workspace {
     let collection: CollectionModel
     /// The card whose details are open, if any.
     var detail: CardDetailModel?
-    private let catalogue: Catalogue
+    private(set) var catalogue: Catalogue
 
     init(
         catalogue: Catalogue, store: CollectionStore, sets: [CardSet],
@@ -31,6 +31,14 @@ final class Workspace {
         addCards = AddCardsModel(
             catalogue: catalogue, session: session, sets: sets, settings: settings)
         collection = CollectionModel(catalogue: catalogue, session: session)
+    }
+
+    /// Moves every screen to a newer catalogue, without losing what's typed or selected.
+    func use(_ new: Catalogue) async throws {
+        let sets = try await new.sets()
+        try await collection.use(new)
+        addCards.use(new, sets: sets)
+        catalogue = new
     }
 
     func showDetails(of printing: Printing) {

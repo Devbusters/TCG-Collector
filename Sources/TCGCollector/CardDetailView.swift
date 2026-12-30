@@ -22,7 +22,7 @@ struct CardDetailView: View {
             .padding(20)
             Divider()
             HStack {
-                Text("Prices are estimates from Scryfall, \(model.priceDate, format: .dateTime.day().month().year()). They don't allow for condition or language.")
+                Text("Prices are estimates from Scryfall, \(model.priceDate.dayText). They don't allow for condition or language.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()

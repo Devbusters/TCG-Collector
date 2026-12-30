@@ -12,7 +12,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "TCGCollector", dependencies: ["CatalogueKit", "CollectionKit"]),
-        // Card data that can be downloaded again at any time.
+        // Card data, which can be downloaded again at any time, and past prices, which can't.
         .target(
             name: "CatalogueKit",
             dependencies: [.product(name: "GRDB", package: "GRDB.swift")],

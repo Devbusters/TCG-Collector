@@ -137,6 +137,14 @@ import Samples
             .filter { $0.hasPrefix("catalogue") } == ["catalogue.sqlite"])
     }
 
+    @Test func skipsAFileItAlreadyHas() async throws {
+        let saved = try await sample().info.sourceDate
+        #expect(!CatalogueStore.isNewer(date, than: saved))
+        #expect(!CatalogueStore.isNewer(date.addingTimeInterval(-86_400), than: saved))
+        #expect(CatalogueStore.isNewer(date.addingTimeInterval(86_400), than: saved))
+        #expect(CatalogueStore.isNewer(date, than: nil))
+    }
+
     @Test func readsBulkFileDetails() throws {
         let json = #"{"updated_at": "2026-12-30T10:06:35.128+00:00", "jsonl_download_uri": "https://example.com/a.gz"}"#
         let file = try ScryfallClient.decodeBulkFile(Data(json.utf8))
@@ -183,7 +191,7 @@ import Samples
         var seen: [Double] = []
         for await fraction in fractions.stream { seen.append(fraction) }
         #expect(seen.contains { $0 > 0 && $0 < 1 })
-        #expect(catalogue.info.printingCount > 100_000)
+        #expect(try #require(catalogue).info.printingCount > 100_000)
     }
 
     // MARK: - Sample data

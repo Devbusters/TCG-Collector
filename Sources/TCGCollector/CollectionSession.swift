@@ -1,3 +1,4 @@
+import AppKit
 import CollectionKit
 import Foundation
 import Observation
@@ -27,6 +28,16 @@ final class CollectionSession {
         currency = settings.string(forKey: "currency").flatMap(Currency.init) ?? .euro
         owned = try store.quantities(game: game.id, source: source)
     }
+
+    var latestBackup: Date? { store.latestBackup }
+
+    func showBackups() {
+        let folder = store.backupFolder
+        let exists = FileManager.default.fileExists(atPath: folder.path)
+        NSWorkspace.shared.open(exists ? folder : folder.deletingLastPathComponent())
+    }
+
+    func csv() throws -> String { CollectionCSV.text(try store.entries(), game: game) }
 
     func entries() throws -> [CollectionEntry] { try store.entries() }
 

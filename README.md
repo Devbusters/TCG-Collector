@@ -1,6 +1,6 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter and edit it, and see what it's worth.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter, edit and export it, and see what it's worth.
 
 ## Build
 
@@ -20,13 +20,21 @@ TCG Collector isn't produced or endorsed by Scryfall or Wizards of the Coast.
 
 Prices are Scryfall's daily estimates, saved with the catalogue. They come from Cardmarket and TCGplayer, and don't allow for condition or language.
 
+⌘U gets the latest cards and prices. The app offers an update when they're over a week old, and Settings can turn on a daily one. Your collection isn't touched.
+
+## Price history
+
+Each update also adds that day's prices, for every card, to `prices.sqlite` in the same folder. Unlike the catalogue, **it can't be downloaded again**, so keep it. Scryfall only gives today's prices, so days without an update stay missing.
+
+Only changes are saved, and nothing is deleted. Expect it to grow by about 200 MB for a year of daily updates. The format is described in `Sources/CatalogueKit/PriceHistory.swift`.
+
 ## Your collection
 
-Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Card images are in `Images` and are downloaded again if deleted.
+Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
 
 ## Keyboard
 
-⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, and ⌘, opens Settings. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
 On the add screen:
 

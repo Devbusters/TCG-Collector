@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WorkspaceView: View {
+    var app: AppModel
     @Bindable var workspace: Workspace
 
     var body: some View {
@@ -22,6 +23,7 @@ struct WorkspaceView: View {
                     addCards: { workspace.screen = .add },
                     showDetails: { workspace.showDetails(of: $0) })
             }
+            UpdateBar(app: app)
         }
         .sheet(item: $workspace.detail) { CardDetailView(model: $0) }
         .toolbar {
@@ -31,6 +33,13 @@ struct WorkspaceView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Update Prices", systemImage: "arrow.clockwise") {
+                    Task { await app.updateCatalogue() }
+                }
+                .disabled(app.update.isRunning)
+                .help("Get the latest prices and cards. Yours are from \(workspace.catalogue.info.sourceDate.dayText).")
             }
             ToolbarItem(placement: .primaryAction) {
                 @Bindable var session = workspace.session

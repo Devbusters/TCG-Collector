@@ -161,6 +161,37 @@ import Testing
         #expect(detail.current.map(detail.priceSummary) == "No price")
     }
 
+    @Test func updatingTheCatalogueLeavesTheCollectionAlone() async throws {
+        let workspace = try await makeWorkspace(["lea 161", "isd 51"])
+        let (model, adding) = (workspace.collection, workspace.addCards)
+        let bolt = try #require(model.items.first { $0.name == "Lightning Bolt" })
+        model.select(bolt, .only)
+        model.draftNotes("half typed", for: bolt)
+        adding.text = "lightning"
+        while !adding.showsCurrentResults { try await Task.sleep(for: .milliseconds(5)) }
+        adding.moveSelection(by: 1)
+        let picked = adding.selectedPrinting
+        let before = try workspace.session.entries()
+
+        // The new file has another price for the Bolt, one more card and no Delver.
+        var cards = SampleCards.cards.filter { !$0.contains("Delver") }
+            .map { $0.replacing("375.46", with: "400.00") }
+        cards.append(SampleCards.cards[2].replacing("rav", with: "new"))
+        let download = folder.appending(path: "newer.gz")
+        try SampleCards.write(cards, to: download)
+        let newer = try await CatalogueStore(folder: folder).replace(with: download, sourceDate: .now)
+        try await workspace.use(newer)
+
+        #expect(try workspace.session.entries() == before)
+        #expect(model.items.map(\.name).sorted() == before.map(\.card.name).sorted())
+        #expect(model.items.first { $0.name == "Lightning Bolt" }?.price == 40000)
+        #expect(model.items.first { $0.name != "Lightning Bolt" }?.card == nil)
+        #expect(model.selection == [bolt.id] && model.notes(for: bolt) == "half typed")
+        #expect(adding.text == "lightning" && adding.selectedPrinting == picked)
+        #expect(adding.sets.contains { $0.code == "new" })
+        #expect(try await adding.catalogue.search("new 213").firstIsMatch)
+    }
+
     @Test func addScreenFollowsCollectionChanges() async throws {
         let workspace = try await makeWorkspace(["lea 161", "isd 51"])
         let model = workspace.collection
