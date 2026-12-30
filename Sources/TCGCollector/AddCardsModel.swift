@@ -25,13 +25,18 @@ final class AddCardsModel {
 
     let catalogue: Catalogue
     let sets: [CardSet]
-    let game = Game.magic
+    let session: CollectionSession
+    var game: Game { session.game }
 
     // MARK: Search
 
     var text = "" { didSet { if text != oldValue { search() } } }
     private(set) var results: [Printing] = []
     private(set) var selection: Int?
+    /// Goes up whenever `results` is replaced, so the list can return to the top.
+    private(set) var resultsVersion = 0
+    /// Copies owned of each printing, by its ID.
+    var owned: [String: Int] { session.owned }
     /// How many images fit side by side, so up and down move by a row.
     var columns = 1
 
@@ -50,22 +55,23 @@ final class AddCardsModel {
     private(set) var recent: [Addition] = []
     private(set) var message: Message?
 
-    private let collection: CollectionStore
     private let settings: UserDefaults
     /// The query that `results` and `selection` belong to.
     private var shown: Query?
+    /// What to list when nothing is typed, kept so it's back at once after each card.
+    private var untyped: (query: Query, results: SearchResults)?
     private var searching: Task<Void, Never>?
     private var submitting: Task<Void, Never>?
     /// How many submitted cards are still being looked up.
     private var unfinished = 0
-    private var backup: Task<Void, Never>?
 
     init(
-        catalogue: Catalogue, collection: CollectionStore, sets: [CardSet],
+        catalogue: Catalogue, session: CollectionSession, sets: [CardSet],
         settings: UserDefaults = .standard
     ) {
         self.catalogue = catalogue
-        self.collection = collection
+        self.session = session
+        let game = session.game
         self.sets = sets
         self.settings = settings
         func saved(_ key: String, _ options: [Game.Option], _ fallback: String) -> String {
@@ -77,6 +83,7 @@ final class AddCardsModel {
             condition: saved("condition", game.conditions, "NM"),
             language: saved("language", game.languages, "en"))
         lockedSet = sets.first { $0.code == settings.string(forKey: "lockedSet") }
+        search()
     }
 
     private func saveDefaults() {
@@ -94,23 +101,29 @@ final class AddCardsModel {
     private func search() {
         searching?.cancel()
         let query = query
-        guard !query.text.isEmpty else {
-            (results, selection, shown) = ([], nil, nil)
+        if let untyped, untyped.query == query {
+            show(untyped.results, for: query)
             return
         }
         searching = Task {
             do {
                 let found = try await catalogue.search(query.text, inSet: query.setCode)
                 guard !Task.isCancelled, query == self.query else { return }
-                results = found.printings
-                // A number that doesn't exist selects nothing, so Return can't add a near match.
-                selection = found.firstIsMatch ? 0 : nil
-                shown = query
+                if query.text.isEmpty { untyped = (query, found) }
+                show(found, for: query)
             } catch {
                 guard !Task.isCancelled else { return }
                 message = Message(text: error.localizedDescription, isProblem: true)
             }
         }
+    }
+
+    private func show(_ found: SearchResults, for query: Query) {
+        results = found.printings
+        // Nothing typed, or a number that doesn't exist, selects nothing. Return then adds nothing.
+        selection = found.firstIsMatch ? 0 : nil
+        shown = query
+        resultsVersion += 1
     }
 
     /// Whether the results belong to what is typed now, rather than to an earlier search.
@@ -153,7 +166,8 @@ final class AddCardsModel {
     /// Adds the selected printing and clears the field for the next card.
     func submit() {
         let query = query
-        guard !query.text.isEmpty else { return }
+        // With nothing typed, there must be a card picked with the arrow keys or the mouse.
+        if query.text.isEmpty, shown != query || selection == nil { return }
         var chosen: Printing?
         if shown == query {
             guard let selection else {
@@ -212,10 +226,10 @@ final class AddCardsModel {
     private func add(_ printing: Printing, _ wanted: CopyDetails) {
         let (details, notes) = fit(wanted, to: printing)
         let card = CardReference(
-            game: game.id, source: "scryfall", sourceID: printing.id, name: printing.name,
+            game: game.id, source: session.source, sourceID: printing.id, name: printing.name,
             setCode: printing.setCode, setName: printing.setName,
             collectorNumber: printing.collectorNumber)
-        save {
+        save { collection in
             let entry = try collection.add(card, details)
             recent.insert(Addition(printing: printing, entryID: entry.id, details: details), at: 0)
             let owned = entry.quantity > 1 ? " You now have \(entry.quantity) like this." : ""
@@ -247,7 +261,7 @@ final class AddCardsModel {
     // MARK: - Correcting
 
     func undo(_ addition: Addition) {
-        save {
+        save { collection in
             try collection.remove(from: addition.entryID)
             recent.removeAll { $0.id == addition.id }
             message = Message(text: "Removed \(addition.printing.name), \(label(addition.printing)).")
@@ -266,7 +280,7 @@ final class AddCardsModel {
         guard details != addition.details,
               addition.printing.finishes.contains(details.finish),
               let index = recent.firstIndex(where: { $0.id == addition.id }) else { return }
-        save {
+        save { collection in
             let entry = try collection.change(of: addition.entryID, to: details)
             recent[index].entryID = entry.id
             recent[index].details = details
@@ -299,32 +313,24 @@ final class AddCardsModel {
         return options[(index + 1) % options.count]
     }
 
-    // MARK: - Saving
+    /// Catches up with changes made on the collection screen.
+    func refreshRecent() {
+        guard !recent.isEmpty, let entries = try? session.entries() else { return }
+        let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        recent = recent.compactMap { addition in
+            guard let entry = byID[addition.entryID],
+                  entry.card.sourceID == addition.printing.id else { return nil }
+            var addition = addition
+            addition.details = entry.details
+            return addition
+        }
+    }
 
-    private func save(_ change: () throws -> Void) {
+    private func save(_ change: (CollectionStore) throws -> Void) {
         do {
-            try change()
-            scheduleBackup()
+            try session.save(change)
         } catch {
             message = Message(text: "Not saved: \(error.localizedDescription)", isProblem: true)
-        }
-    }
-
-    /// Backs up a few minutes after a change, so a long session makes one copy now and then.
-    private func scheduleBackup() {
-        guard backup == nil else { return }
-        backup = Task {
-            try? await Task.sleep(for: .seconds(300))
-            backup = nil
-            backUpNow()
-        }
-    }
-
-    func backUpNow() {
-        do {
-            try collection.backUpIfNeeded()
-        } catch {
-            message = Message(text: "Couldn't back up the collection: \(error.localizedDescription)", isProblem: true)
         }
     }
 }

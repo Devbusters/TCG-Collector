@@ -1,0 +1,244 @@
+import CatalogueKit
+import CollectionKit
+import SwiftUI
+
+struct CollectionView: View {
+    @Bindable var model: CollectionModel
+    var addCards: () -> Void
+
+    var body: some View {
+        HSplitView {
+            VStack(spacing: 0) {
+                CollectionBar(model: model)
+                Divider()
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                Text(summary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+            }
+            .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+            CollectionInspector(model: model)
+                .frame(minWidth: 260, idealWidth: 300, maxWidth: 420, maxHeight: .infinity)
+        }
+        .task(id: model.session.revision) { await model.refresh() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if !model.hasLoaded {
+            ProgressView()
+        } else if model.items.isEmpty {
+            ContentUnavailableView {
+                Label("Your collection is empty", systemImage: "rectangle.stack")
+            } actions: {
+                Button("Add Cards", action: addCards)
+            }
+        } else if model.visible.isEmpty {
+            ContentUnavailableView {
+                Label("No cards match", systemImage: "magnifyingglass")
+            } actions: {
+                Button("Show All Cards") { model.showAll() }
+            }
+        } else if model.showsTable {
+            CollectionTable(model: model)
+        } else {
+            CollectionGrid(model: model)
+        }
+    }
+
+    private var summary: String {
+        func describe(_ totals: CollectionModel.Totals) -> String {
+            "\(totals.cards.formatted()) \(totals.cards == 1 ? "card" : "cards"), \(totals.printings.formatted()) different"
+        }
+        return model.isFiltered
+            ? "Showing \(describe(model.visibleTotals)). The whole collection is \(describe(model.totals))."
+            : describe(model.totals)
+    }
+}
+
+private struct CollectionBar: View {
+    @Bindable var model: CollectionModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                TextField("Search your collection by name, set, type or notes", text: $model.searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.large)
+                Menu("Sort") {
+                    Picker("Sort by", selection: sort) {
+                        ForEach(Sort.allCases) { Text($0.rawValue).tag(Optional($0)) }
+                    }
+                    .pickerStyle(.inline)
+                }
+                .fixedSize()
+                Picker("View", selection: $model.showsTable) {
+                    Label("Images", systemImage: "square.grid.2x2").tag(false)
+                    Label("Table", systemImage: "list.bullet").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelStyle(.iconOnly)
+                .labelsHidden()
+                .fixedSize()
+            }
+            HStack {
+                filter("Set", $model.filters.setCode, model.ownedSets.map { ($0.code, $0.name) })
+                filter("Colour", $model.filters.color, CollectionFilters.Color.allCases.map { ($0, $0.name) })
+                filter("Rarity", $model.filters.rarity, CollectionItem.rarities.map { ($0, $0.capitalized) })
+                filter("Condition", $model.filters.condition, model.game.conditions.map { ($0.id, $0.name) })
+                filter("Language", $model.filters.language, model.game.languages.map { ($0.id, $0.name) })
+                filter("Finish", $model.filters.finish, model.game.finishes.map { ($0.id, $0.name) })
+            }
+        }
+        .padding()
+    }
+
+    private func filter<Value: Hashable>(
+        _ name: String, _ selection: Binding<Value?>, _ options: [(Value, String)]
+    ) -> some View {
+        Picker(name, selection: selection) {
+            // Shows the filter's name while it's off.
+            Text(selection.wrappedValue == nil ? name : "Any \(name.lowercased())").tag(Value?.none)
+            Divider()
+            ForEach(options, id: \.0) { Text($0.1).tag(Optional($0.0)) }
+        }
+        .labelsHidden()
+    }
+
+    private enum Sort: String, CaseIterable, Identifiable {
+        case newest = "Recently Added"
+        case name = "Name"
+        case set = "Set and Number"
+        case rarity = "Rarity"
+        case condition = "Condition"
+        case quantity = "Quantity"
+        var id: Self { self }
+
+        var order: KeyPathComparator<CollectionItem> {
+            switch self {
+            case .newest: KeyPathComparator(\.addedAt, order: .reverse)
+            case .name: KeyPathComparator(\.name)
+            case .set: KeyPathComparator(\.setAndNumber, comparator: String.StandardComparator.lexical)
+            case .rarity: KeyPathComparator(\.rarityRank, order: .reverse)
+            case .condition: KeyPathComparator(\.conditionRank)
+            case .quantity: KeyPathComparator(\.quantity, order: .reverse)
+            }
+        }
+    }
+
+    private var sort: Binding<Sort?> {
+        Binding {
+            Sort.allCases.first { [$0.order] == model.sortOrder }
+        } set: {
+            if let sort = $0 { model.sortOrder = [sort.order] }
+        }
+    }
+}
+
+private struct CollectionTable: View {
+    @Bindable var model: CollectionModel
+
+    var body: some View {
+        Table(model.visible, selection: $model.selection, sortOrder: $model.sortOrder) {
+            TableColumn("Name", value: \.name).width(min: 140, ideal: 200)
+            TableColumn("Set", value: \.setAndNumber, comparator: String.StandardComparator.lexical) { item in
+                Text("\(item.entry.card.setCode.uppercased()) \(item.entry.card.collectorNumber)")
+                    .monospacedDigit()
+                    .help(item.entry.card.setName)
+            }
+            .width(min: 70, ideal: 90)
+            TableColumn("Quantity", value: \.quantity) { Text($0.quantity.formatted()).monospacedDigit() }
+                .width(min: 50, ideal: 60)
+            TableColumn("Condition", value: \.conditionRank) {
+                Text(model.game.name(ofCondition: $0.entry.details.condition))
+            }
+            .width(min: 70, ideal: 90)
+            TableColumn("Language", value: \.language).width(min: 60, ideal: 80)
+            TableColumn("Finish", value: \.finish).width(min: 50, ideal: 70)
+            TableColumn("Rarity", value: \.rarityRank) { Text($0.card?.printing.rarity.capitalized ?? "") }
+                .width(min: 60, ideal: 80)
+            TableColumn("Added", value: \.addedAt) {
+                Text($0.addedAt, format: .dateTime.day().month().year())
+            }
+            .width(min: 80, ideal: 100)
+        }
+    }
+}
+
+private struct CollectionGrid: View {
+    var model: CollectionModel
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)], spacing: 12) {
+                ForEach(model.visible) { item in
+                    CollectionCell(model: model, item: item, isSelected: model.selection.contains(item.id))
+                }
+            }
+            .padding(12)
+        }
+        // Behind the cards, so clicking between them clears the selection.
+        .background { Color.clear.contentShape(.rect).onTapGesture { model.selection = [] } }
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(keys: ["a"]) { press in
+            guard press.modifiers == .command else { return .ignored }
+            model.selectAll()
+            return .handled
+        }
+    }
+}
+
+private struct CollectionCell: View {
+    var model: CollectionModel
+    var item: CollectionItem
+    var isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            EntryImage(item: item)
+            Text(item.name).font(.callout).lineLimit(1)
+            HStack {
+                Text("\(item.entry.card.setCode.uppercased()) \(item.entry.card.collectorNumber)")
+                Spacer()
+                Text("×\(item.quantity)").fontWeight(.semibold)
+            }
+            .font(.caption).monospacedDigit()
+            Text([model.game.name(ofCondition: item.entry.details.condition), item.language, item.finish]
+                .joined(separator: ", "))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(6)
+        .background(isSelected ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),
+                    in: .rect(cornerRadius: 8))
+        .overlay {
+            if isSelected { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2) }
+        }
+        .contentShape(.rect)
+        .onTapGesture {
+            let keys = NSEvent.modifierFlags
+            model.select(item, keys.contains(.command) ? .toggle : keys.contains(.shift) ? .range : .only)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { model.select(item, .only) }
+        .accessibilityAction(named: "Add to selection") { model.select(item, .toggle) }
+    }
+}
+
+struct EntryImage: View {
+    var item: CollectionItem
+
+    var body: some View {
+        if let printing = item.card?.printing {
+            CardImage(printing: printing)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                Text("Not in the current catalogue").font(.caption).multilineTextAlignment(.center).padding(4)
+            }
+            .aspectRatio(488 / 680, contentMode: .fit)
+        }
+    }
+}

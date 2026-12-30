@@ -105,6 +105,45 @@ final class MemorySettings: UserDefaults {
         #expect(try owned().isEmpty && model.recent.isEmpty)
     }
 
+    @Test func listsCardsBeforeTypingWithoutAddingThem() async throws {
+        let model = try await makeModel()
+        try await type("", in: model)
+        #expect(model.results.count == 9 && model.selection == nil)
+        model.submit()
+        #expect(try owned().isEmpty)
+
+        model.lockedSet = model.sets.first { $0.code == "m10" }
+        try await type("", in: model)
+        #expect(model.results.map(\.collectorNumber) == ["14", "146"])
+
+        // Picking cards from the list keeps the place in it.
+        model.moveSelection(by: 1)
+        model.submit()
+        model.moveSelection(by: 1)
+        model.submit()
+        #expect(try owned() == ["m10 14 nonfoil NM en x1", "m10 146 nonfoil NM en x1"])
+
+        // Typing a card brings the list back with nothing picked.
+        try await type("14", in: model)
+        model.submit()
+        #expect(model.showsCurrentResults && model.results.count == 2 && model.selection == nil)
+        model.submit()
+        #expect(model.recent.count == 3)
+    }
+
+    @Test func knowsWhatIsOwned() async throws {
+        let model = try await makeModel()
+        try await type("lea 161", in: model)
+        #expect(model.owned.isEmpty)
+        model.submit()
+        model.repeatLast()
+        #expect(model.owned == ["lea-161": 2])
+        #expect(try await makeModel().owned == ["lea-161": 2])
+        model.undoLast()
+        model.undoLast()
+        #expect(model.owned.isEmpty)
+    }
+
     @Test func remembersDefaults() async throws {
         let model = try await makeModel()
         model.defaults = CopyDetails(finish: "foil", condition: "GD", language: "pt")
@@ -131,7 +170,7 @@ final class MemorySettings: UserDefaults {
         try SampleCards.write(to: download)
         let catalogue = try await store.replace(with: download, sourceDate: .now)
         return AddCardsModel(
-            catalogue: catalogue, collection: try CollectionStore(folder: folder),
+            catalogue: catalogue, session: try CollectionSession(store: CollectionStore(folder: folder)),
             sets: try await catalogue.sets(), settings: settings)
     }
 

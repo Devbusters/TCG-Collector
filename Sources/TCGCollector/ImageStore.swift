@@ -13,7 +13,7 @@ actor ImageStore {
     init(folder: URL, scryfall: ScryfallClient) {
         self.folder = folder
         self.scryfall = scryfall
-        memory.countLimit = 300
+        memory.countLimit = 150
     }
 
     /// Returns nil when the image isn't on disk and can't be downloaded.

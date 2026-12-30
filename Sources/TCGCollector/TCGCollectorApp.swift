@@ -9,7 +9,7 @@ struct TCGCollectorApp: App {
             ContentView(model: delegate.model)
         }
         .defaultSize(width: 1100, height: 750)
-        .commands { AddCardsCommands(model: delegate.model.addCards) }
+        .commands { WorkspaceCommands(app: delegate.model) }
     }
 }
 
@@ -20,6 +20,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
-        model.addCards?.backUpNow()
+        model.workspace?.prepareToQuit()
     }
 }

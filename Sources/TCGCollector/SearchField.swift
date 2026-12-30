@@ -55,7 +55,11 @@ struct SearchField: NSViewRepresentable {
             case #selector(NSResponder.cancelOperation(_:)): .cancel
             default: nil
             }
-            guard let key, parent.onKey(key) else { return false }
+            guard let key else { return false }
+            // Holding Return down would otherwise add a picked card again and again.
+            if key == .submit, NSApp.currentEvent?.type == .keyDown,
+               NSApp.currentEvent?.isARepeat == true { return true }
+            guard parent.onKey(key) else { return false }
             // Show the result now. Waiting for the next view update would let a quick
             // keystroke land after the text of the card that was just added.
             if textView.string != parent.text {

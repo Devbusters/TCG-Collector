@@ -15,8 +15,8 @@ struct ContentView: View {
                 }
             case .updating(let progress):
                 DownloadProgress(progress: progress)
-            case .ready(let addCards):
-                AddCardsView(model: addCards)
+            case .ready(let workspace):
+                WorkspaceView(workspace: workspace)
                     .environment(\.imageStore, model.images)
             case .failed(let message):
                 ContentUnavailableView(
