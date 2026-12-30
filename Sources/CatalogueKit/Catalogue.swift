@@ -5,7 +5,7 @@ import GRDB
 public struct Catalogue: Sendable {
     public let info: CatalogueInfo
     let file: URL
-    private let database: DatabaseQueue
+    let database: DatabaseQueue
 
     /// Returns nil if there's no catalogue at `url`, or one this version can't use.
     init?(url: URL) {
@@ -153,7 +153,7 @@ public struct Catalogue: Sendable {
         }
     }
 
-    private static let columns = """
+    static let columns = """
         SELECT printing.*, card.source_id AS card_source_id, card.name AS card_name,
             card_set.code AS set_code, card_set.name AS set_name
         """
@@ -257,7 +257,7 @@ public struct Catalogue: Sendable {
         return words.isEmpty ? nil : words.map { "\"\($0)\"*" }.joined(separator: " ")
     }
 
-    private static func printing(_ row: Row) -> Printing {
+    static func printing(_ row: Row) -> Printing {
         let finishes: String = row["finishes"]
         let images: String = row["images"]
         return Printing(

@@ -49,6 +49,17 @@ final class CollectionSession {
         return result
     }
 
+    /// Adds many cards without holding up the window, after making a backup of its own.
+    func add(_ copies: [NewCopies], replacing: Bool) async throws -> CollectionEdit {
+        let store = store
+        let edit = try await Task.detached {
+            try store.backUpBeforeImport()
+            return try store.add(copies, replacing: replacing)
+        }.value
+        try save { _ in }
+        return edit
+    }
+
     /// Backs up a few minutes after a change, so a long session makes one copy now and then.
     private func scheduleBackup() {
         guard backup == nil else { return }

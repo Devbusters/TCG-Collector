@@ -22,11 +22,13 @@ struct WorkspaceView: View {
                     model: workspace.collection,
                     sets: workspace.sets,
                     addCards: { workspace.screen = .add },
+                    importCards: { workspace.chooseImport() },
                     showDetails: { workspace.showDetails(of: $0) })
             }
             UpdateBar(app: app)
         }
         .sheet(item: $workspace.detail) { CardDetailView(model: $0) }
+        .sheet(item: $workspace.importing) { ImportView(model: $0) }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Screen", selection: $workspace.screen) {

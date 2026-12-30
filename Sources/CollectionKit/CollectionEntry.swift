@@ -62,6 +62,25 @@ public struct CollectionEntry: Identifiable, Sendable, Equatable {
     public var notes: String
 }
 
+/// Copies to add to the collection, with everything known about them.
+public struct NewCopies: Sendable, Equatable {
+    public var card: CardReference
+    public var details: CopyDetails
+    public var quantity: Int
+    public var addedAt: Date
+    public var notes: String
+
+    public init(
+        card: CardReference, details: CopyDetails, quantity: Int, addedAt: Date, notes: String
+    ) {
+        self.card = card
+        self.details = details
+        self.quantity = quantity
+        self.addedAt = addedAt
+        self.notes = notes
+    }
+}
+
 /// What an edit changed, so it can be undone.
 public struct CollectionEdit: Sendable, Equatable {
     var before: [CollectionEntry] = []

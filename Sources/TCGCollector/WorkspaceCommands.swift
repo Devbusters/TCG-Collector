@@ -14,6 +14,7 @@ struct WorkspaceCommands: Commands {
     /// Nil while a sheet is open, because it covers the cards the menus change.
     private var workspace: Workspace? {
         guard let workspace = app.workspace, workspace.detail == nil,
+              workspace.importing == nil,
               workspace.sets.shoppingList == nil else { return nil }
         return workspace
     }
@@ -28,6 +29,8 @@ struct WorkspaceCommands: Commands {
             Button("Undo") { undo() }.keyboardShortcut("z")
         }
         CommandGroup(replacing: .importExport) {
+            Button("Import Cards from CSV…") { workspace?.chooseImport() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Export Collection as CSV…") { export() }.keyboardShortcut("e")
         }
         CommandGroup(before: .toolbar) {
@@ -116,6 +119,20 @@ struct WorkspaceCommands: Commands {
             manager.undo()
         } else {
             workspace.undo()
+        }
+    }
+}
+
+extension Workspace {
+    /// Asks for a file to import.
+    func chooseImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.commaSeparatedText, .tabSeparatedText, .plainText]
+        panel.message = "Choose a CSV file exported from ManaBox, Moxfield or another app."
+        panel.prompt = "Choose"
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            self?.startImport(of: url)
         }
     }
 }

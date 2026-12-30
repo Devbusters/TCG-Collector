@@ -6,6 +6,7 @@ struct CollectionView: View {
     @Bindable var model: CollectionModel
     var sets: SetsModel
     var addCards: () -> Void
+    var importCards: () -> Void
     var showDetails: (Printing) -> Void
 
     var body: some View {
@@ -52,6 +53,7 @@ struct CollectionView: View {
                 Label("Your collection is empty", systemImage: "rectangle.stack")
             } actions: {
                 Button("Add Cards", action: addCards)
+                Button("Import from CSV…", action: importCards)
             }
         } else if model.visible.isEmpty {
             ContentUnavailableView {

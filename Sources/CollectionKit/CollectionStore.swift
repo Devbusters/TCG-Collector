@@ -176,20 +176,42 @@ public struct CollectionStore: Sendable {
                 }
                 guard new.quantity > 0 else { continue }
 
-                if var twin = try Self.twin(of: new, in: db) {
+                if let twin = try Self.twin(of: new, in: db) {
                     edit.note(twin)
-                    twin.quantity += new.quantity
-                    twin.addedAt = min(twin.addedAt, new.addedAt)
-                    if !new.notes.isEmpty, !twin.notes.contains(new.notes) {
-                        twin.notes = [twin.notes, new.notes].filter { !$0.isEmpty }
-                            .joined(separator: "\n")
-                    }
-                    try db.execute(sql: "DELETE FROM entry WHERE id = ?", arguments: [twin.id])
-                    try Self.insert(twin, id: twin.id, in: db)
+                    try Self.join(new, to: twin, in: db)
                 } else {
                     let isWhole = moving == old.quantity
                     try Self.insert(new, id: isWhole ? id : nil, in: db)
                     edit.touched.insert(isWhole ? id : db.lastInsertedRowID)
+                }
+            }
+            edit.after = try edit.touched.sorted().compactMap { try Self.fetch($0, in: db) }
+            return edit
+        }
+    }
+
+    /// Adds many cards together: either all of them are saved or none. Copies identical to some
+    /// already there join them.
+    /// - Parameter replacing: whether to take out everything already in the collection first.
+    public func add(_ copies: [NewCopies], replacing: Bool) throws -> CollectionEdit {
+        try database.write { db in
+            var edit = CollectionEdit()
+            if replacing {
+                for old in try Row.fetchAll(db, sql: "SELECT * FROM entry ORDER BY id") {
+                    edit.note(Self.entry(old))
+                }
+                try db.execute(sql: "DELETE FROM entry")
+            }
+            for copy in copies {
+                let new = CollectionEntry(
+                    id: 0, card: copy.card, details: copy.details, quantity: copy.quantity,
+                    addedAt: copy.addedAt, notes: copy.notes)
+                if let twin = try Self.twin(of: new, in: db) {
+                    edit.note(twin)
+                    try Self.join(new, to: twin, in: db)
+                } else {
+                    try Self.insert(new, id: nil, in: db)
+                    edit.touched.insert(db.lastInsertedRowID)
                 }
             }
             edit.after = try edit.touched.sorted().compactMap { try Self.fetch($0, in: db) }
@@ -229,31 +251,47 @@ public struct CollectionStore: Sendable {
     // MARK: - Steps shared by the changes above
 
     private static func fetch(_ id: Int64, in db: Database) throws -> CollectionEntry? {
-        try Row.fetchOne(db, sql: "SELECT * FROM entry WHERE id = ?", arguments: [id]).map(entry)
+        try Row.fetchOne(
+            db.cachedStatement(sql: "SELECT * FROM entry WHERE id = ?"), arguments: [id]).map(entry)
     }
 
     /// Another entry for the same printing with the same details.
     private static func twin(
         of entry: CollectionEntry, in db: Database
     ) throws -> CollectionEntry? {
-        try Row.fetchOne(db, sql: """
+        try Row.fetchOne(db.cachedStatement(sql: """
             SELECT * FROM entry WHERE game = ? AND source = ? AND source_id = ?
                 AND finish = ? AND condition = ? AND language = ?
                 AND paid_cents IS ? AND paid_currency IS ?
-            """, arguments: [
+            """), arguments: [
                 entry.card.game, entry.card.source, entry.card.sourceID,
                 entry.details.finish, entry.details.condition, entry.details.language,
                 entry.details.paid?.cents, entry.details.paid?.currency,
             ]).map(Self.entry)
     }
 
+    /// Moves an entry's copies and notes into an identical one.
+    private static func join(
+        _ entry: CollectionEntry, to twin: CollectionEntry, in db: Database
+    ) throws {
+        var notes = twin.notes
+        if !entry.notes.isEmpty, !notes.contains(entry.notes) {
+            notes += (notes.isEmpty ? "" : "\n") + entry.notes
+        }
+        try db.cachedStatement(sql: """
+            UPDATE entry SET quantity = quantity + ?, added_at = ?, notes = ? WHERE id = ?
+            """).execute(arguments: [
+                entry.quantity, min(twin.addedAt, entry.addedAt), notes, twin.id,
+            ])
+    }
+
     private static func insert(_ entry: CollectionEntry, id: Int64?, in db: Database) throws {
-        try db.execute(sql: """
+        try db.cachedStatement(sql: """
             INSERT INTO entry (id, game, source, source_id, card_name, set_code, set_name,
                 collector_number, finish, condition, language, quantity, added_at, notes,
                 paid_cents, paid_currency)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [
+            """).execute(arguments: [
                 id, entry.card.game, entry.card.source, entry.card.sourceID, entry.card.name,
                 entry.card.setCode, entry.card.setName, entry.card.collectorNumber,
                 entry.details.finish, entry.details.condition, entry.details.language,
@@ -336,6 +374,16 @@ public struct CollectionStore: Sendable {
         let backup = backupFolder.appending(path: "collection-\(day).sqlite")
         try copy(to: backup)
         for old in try backups().dropLast(Self.backupsKept) { try files.removeItem(at: old) }
+    }
+
+    /// Keeps a copy from just before an import, apart from the daily backups.
+    public func backUpBeforeImport(now: Date = .now) throws {
+        guard try !entries().isEmpty else { return }
+        try FileManager.default.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        let time = now.formatted(Date.ISO8601FormatStyle(timeZone: .current)
+            .year().month().day().dateTimeSeparator(.space).time(includingFractionalSeconds: false))
+            .replacing(":", with: "")
+        try copy(to: backupFolder.appending(path: "before-import-\(time).sqlite"))
     }
 
     private func copy(to backup: URL) throws {

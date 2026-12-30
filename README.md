@@ -1,6 +1,6 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter, edit and export it, and see what it's worth.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter, edit, import and export it, and see what it's worth.
 
 ## Build
 
@@ -32,6 +32,14 @@ Only changes are saved, and nothing is deleted. Expect it to grow by about 200 M
 
 Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Before a new version changes how the collection is stored, it also saves a `before-upgrade` copy there, which it never deletes. Earlier versions can't open an upgraded collection. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
 
+## Import
+
+⇧⌘I imports a CSV file from ManaBox, Moxfield, this app, or another app with similar columns. Cards are found by Scryfall ID, then set and number, then set and name. A preview lists every line that can't be imported and why, and nothing is saved until you confirm.
+
+If there are already cards in the app, it asks whether to keep or replace them. It first saves a `before-import` copy in `Backups`, which it never deletes. ⌘Z undoes the whole import until you quit.
+
+American conditions become the nearest one on Cardmarket's scale: Lightly Played is Excellent, Moderately Played is Good, Heavily Played is Played and Damaged is Poor. ManaBox binders aren't kept. A ManaBox `.backup` file can't be read, so export a CSV instead.
+
 ## Price paid
 
 You can record what you paid for a card, on the add screen or in the collection's side panel. An arrow then shows how that compares with today's price, in the currency you paid in. Copies bought at different prices are separate entries.
@@ -44,7 +52,7 @@ Inside a set, **List Missing Cards** shows what they cost and copies them as tex
 
 ## Keyboard
 
-⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, and ⌘, opens Settings. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
 On the add screen:
 

@@ -21,6 +21,8 @@ final class Workspace {
     let sets: SetsModel
     /// The card whose details are open, if any.
     var detail: CardDetailModel?
+    /// The file being imported, if any.
+    var importing: ImportModel?
     private(set) var catalogue: Catalogue
 
     init(
@@ -57,6 +59,13 @@ final class Workspace {
         case .collection: collection.selected.first?.card?.printing
         }
         if let printing { showDetails(of: printing) }
+    }
+
+    /// Shows what importing a file would do.
+    func startImport(of file: URL) {
+        screen = .collection // where the cards will be, and where the import can be undone
+        collection.commitDrafts()
+        importing = ImportModel(file: file, catalogue: catalogue, collection: collection)
     }
 
     func undo() {

@@ -41,7 +41,11 @@ final class CollectionModel {
     var searchText = "" { didSet { if searchText != oldValue { arrange() } } }
     var filters = CollectionFilters() { didSet { if filters != oldValue { arrange() } } }
     var sortOrder = [KeyPathComparator(\CollectionItem.addedAt, order: .reverse)] {
-        didSet { if sortOrder != oldValue { arrange() } }
+        didSet {
+            guard sortOrder != oldValue else { return }
+            sort()
+            arrange()
+        }
     }
     enum Layout { case images, table, sets }
     var layout = Layout.images {
@@ -68,6 +72,8 @@ final class CollectionModel {
     private var edits: [(name: String, edit: CollectionEdit)] = []
     private var notesDraft: (id: Int64, text: String)?
     private var paidDraft: (ids: Set<Int64>, copies: Int?, currency: Currency, text: String)?
+    /// All the items, in the chosen order.
+    private var sorted: [CollectionItem] = []
     private var knownCards: [String: CataloguedCard] = [:]
     private var loadedRevision: Int?
     private var loadedCurrency: Currency?
@@ -112,11 +118,18 @@ final class CollectionModel {
     }
 
     private func load() throws {
+        // A newer catalogue or another currency changes every item.
+        let canReuseItems = loadedRevision != nil && loadedCurrency == session.currency
         loadedRevision = session.revision
         loadedCurrency = session.currency
-        items = try session.entries().map {
-            CollectionItem(entry: $0, card: knownCards[$0.card.sourceID], game: game,
-                           currency: session.currency)
+        // Preparing an item takes a while with thousands of them, so unchanged ones are kept.
+        let old = canReuseItems ? Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) }) : [:]
+        items = try session.entries().map { entry in
+            let card = knownCards[entry.card.sourceID]
+            if let item = old[entry.id], item.entry == entry, (item.card == nil) == (card == nil) {
+                return item
+            }
+            return CollectionItem(entry: entry, card: card, game: game, currency: session.currency)
         }
         totals = Totals(items, currency: session.currency)
         ownedSets = Dictionary(items.map { ($0.entry.card.setCode, $0.entry.card.setName) }) { first, _ in first }
@@ -125,14 +138,26 @@ final class CollectionModel {
         if let code = filters.setCode, !ownedSets.contains(where: { $0.code == code }) {
             filters.setCode = nil
         }
+        sort()
         arrange()
+    }
+
+    /// Starts from the order the items were in, because sorting a list that's almost in order is
+    /// much faster.
+    private func sort() {
+        var current = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let known = sorted.compactMap { current.removeValue(forKey: $0.id) }
+        let new = items.filter { current[$0.id] != nil }
+        // Ties are broken by set and number, so the order never looks random.
+        sorted = (known + new).sorted(using: sortOrder + [
+            KeyPathComparator(\.setAndNumber, comparator: String.StandardComparator.lexical),
+            KeyPathComparator(\.id),
+        ])
     }
 
     private func arrange() {
         let words = CollectionItem.searchWords(searchText)
-        // Ties are broken by set and number, so the order never looks random.
-        visible = items.filter { filters.matches($0) && $0.matches(words) }
-            .sorted(using: sortOrder + [KeyPathComparator(\.setAndNumber, comparator: String.StandardComparator.lexical), KeyPathComparator(\.id)])
+        visible = sorted.filter { filters.matches($0) && $0.matches(words) }
         visibleTotals = Totals(visible, currency: session.currency)
         // Editing something that can't be seen would be a nasty surprise.
         let shown = Set(visible.map(\.id))
@@ -248,6 +273,19 @@ final class CollectionModel {
         } catch {
             message = .init(text: "Not saved: \(error.localizedDescription)", isProblem: true)
         }
+    }
+
+    /// Adds imported cards, as one change that can be undone.
+    func add(_ copies: [NewCopies], replacing: Bool) async throws {
+        commitDrafts()
+        let edit = try await session.add(copies, replacing: replacing)
+        edits.append(("Import", edit))
+        selection = []
+        showAll()
+        if layout == .sets { layout = .images }
+        await refresh()
+        let count = copies.reduce(0) { $0 + $1.quantity }
+        message = .init(text: "Imported \(count.formatted()) \(count == 1 ? "card" : "cards"). ⌘Z takes them out again.")
     }
 
     // MARK: - Price paid
