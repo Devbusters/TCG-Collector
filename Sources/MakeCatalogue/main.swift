@@ -18,3 +18,13 @@ if (catalogue?.info.sourceDate.timeIntervalSinceNow ?? -.infinity) < -24 * 3600 
 }
 guard let catalogue else { fatalError("Scryfall had no catalogue") }
 print("Catalogue of \(catalogue.info.printingCount) printings from \(catalogue.info.sourceDate.formatted(.iso8601))")
+
+
+// The table for past prices never changes, so one that's there is used again.
+let table = URL(filePath: CommandLine.arguments[1]).appending(path: "price-ids.bin")
+if (try? PriceIDs(table: table)) == nil {
+    let (legacy, response) = try await URLSession.shared.data(from: PriceIDs.legacyTable)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else { fatalError("Couldn't get the price IDs") }
+    try PriceIDs.makeTable(from: legacy).write(to: table, options: .atomic)
+}
+print("Price IDs: \(try Data(contentsOf: table).count / 32)")

@@ -17,14 +17,15 @@ staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 app="$staging/$name.app"
 
-# Today's card data goes inside the app, so it works offline from the first launch.
+# Today's card data goes inside the app, so it works offline from the first launch. So does the
+# table that says which card a past price is for.
 swift build -c release --product MakeCatalogue
 "$(swift build -c release --show-bin-path)/MakeCatalogue" .build/catalogue
 
 rm -rf dist
 mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/TCGCollector"
-cp Resources/AppIcon.icns .build/catalogue/catalogue.sqlite "$app/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/Licences.txt .build/catalogue/catalogue.sqlite .build/catalogue/price-ids.bin "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

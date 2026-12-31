@@ -47,9 +47,13 @@ public struct ScryfallClient: Sendable {
     func download(
         _ file: BulkFile, progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
+        try await download(file.url, progress: progress)
+    }
+
+    func download(_ address: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let observer = DownloadObserver(progress: progress)
         let (url, response) = try await URLSession.shared.download(
-            for: request(file.url), delegate: observer)
+            for: request(address), delegate: observer)
         do {
             try check(response)
         } catch {

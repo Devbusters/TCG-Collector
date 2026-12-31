@@ -24,8 +24,19 @@ final class AppModel {
         var isRunning: Bool { if case .running = self { true } else { false } }
     }
 
+    /// How getting past prices is going.
+    enum Filling: Equatable {
+        case idle
+        case running(PriceHistory.FillProgress)
+        case finished(String)
+        case failed(String)
+
+        var isRunning: Bool { if case .running = self { true } else { false } }
+    }
+
     private(set) var state = State.opening
     private(set) var update = Update.idle
+    private(set) var filling = Filling.idle
     /// Whether to suggest an update, because the catalogue is over a week old.
     private(set) var offersUpdate = false
     var updatesDaily: Bool {
@@ -48,9 +59,13 @@ final class AppModel {
     private let folder: URL
     private let store: CatalogueStore
     private let scryfall: ScryfallClient
+    private let mtgjson: MTGJSONClient
+    /// Nil in an app started without its included data, which then can't use past prices.
+    private let priceIDs: URL?
     private let settings: UserDefaults
     private var history: PriceHistory?
     private var recording: Task<Void, Never>?
+    private var fillingWork: Task<Void, Never>?
     private var declinedOffer = false
 
     init(
@@ -64,6 +79,8 @@ final class AppModel {
             folder: folder, included: Bundle.main.url(forResource: "catalogue", withExtension: "sqlite"))
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         scryfall = ScryfallClient(appVersion: version as? String ?? "dev")
+        mtgjson = MTGJSONClient(appVersion: version as? String ?? "dev")
+        priceIDs = Bundle.main.url(forResource: "price-ids", withExtension: "bin")
         images = ImageStore(folder: folder.appending(path: "Images"), scryfall: scryfall)
     }
 
@@ -129,10 +146,13 @@ final class AppModel {
             update = quietly ? .idle : .failed("Not updated: \(error.localizedDescription)")
         }
         checkAge()
+        // Without a connection there's nothing to be had from there either.
+        if case .finished = update { await fillHistory(onlyIfNeeded: true) }
     }
 
     func dismissUpdate() {
         if update == .idle { declinedOffer = true } else if !update.isRunning { update = .idle }
+        if !filling.isRunning { filling = .idle }
         checkAge()
     }
 
@@ -176,6 +196,45 @@ final class AppModel {
         }
     }
 
+    var canFillHistory: Bool { priceIDs != nil }
+
+    /// Adds the days of the last 90 that weren't recorded. You can keep using the app meanwhile.
+    /// - Parameter onlyIfNeeded: says nothing if no days are missing, or if it fails.
+    func fillHistory(onlyIfNeeded: Bool = false) async {
+        if fillingWork == nil {
+            fillingWork = Task {
+                await fillNow(onlyIfNeeded: onlyIfNeeded)
+                fillingWork = nil
+            }
+        }
+        await fillingWork?.value
+    }
+
+    private func fillNow(onlyIfNeeded: Bool) async {
+        await recording?.value
+        guard let priceIDs, let workspace, let history else { return }
+        do {
+            if onlyIfNeeded, try await !history.hasMissingDays() { return }
+            filling = .running(.downloading(fraction: 0))
+            let (updates, continuation) = AsyncStream.makeStream(
+                of: PriceHistory.FillProgress.self, bufferingPolicy: .bufferingNewest(1))
+            let mtgjson = mtgjson, catalogue = workspace.catalogue
+            let work = Task {
+                defer { continuation.finish() }
+                return try await history.fill(
+                    using: mtgjson, ids: PriceIDs(table: priceIDs), catalogue: catalogue
+                ) { continuation.yield($0) }
+            }
+            for await progress in updates { filling = .running(progress) }
+            let days = try await work.value
+            historyVersion += 1
+            filling = .finished(days == 0 ? "The price history has every day there is."
+                : "Added \(days) \(days == 1 ? "day" : "days") to the price history.")
+        } catch {
+            filling = onlyIfNeeded ? .idle : .failed("No past prices added: \(error.localizedDescription)")
+        }
+    }
+
     func priceHistorySummary() async -> PriceHistory.Summary? {
         try? await history?.summary()
     }
@@ -195,6 +254,13 @@ final class AppModel {
                 catalogue: catalogue, store: try CollectionStore(folder: folder),
                 sets: try await catalogue.sets())
             workspace.session.backUpNow()
+            if canFillHistory {
+                workspace.fillHistory = { [weak self] in
+                    await self?.fillHistory()
+                    if case .failed(let problem) = self?.filling { return problem }
+                    return nil
+                }
+            }
             state = .ready(workspace)
             record(catalogue)
         } catch {
