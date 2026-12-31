@@ -43,12 +43,17 @@ public struct CopyDetails: Sendable, Equatable {
     public var language: String
     /// Nil if it isn't known.
     public var paid: Paid?
+    /// The binder or box it's kept in. Empty if that isn't known.
+    public var place: String
 
-    public init(finish: String, condition: String, language: String, paid: Paid? = nil) {
+    public init(
+        finish: String, condition: String, language: String, paid: Paid? = nil, place: String = ""
+    ) {
         self.finish = finish
         self.condition = condition
         self.language = language
         self.paid = paid
+        self.place = place
     }
 }
 

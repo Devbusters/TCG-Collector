@@ -9,6 +9,7 @@ final class Workspace {
     enum Screen: String, CaseIterable, Identifiable {
         case add = "All Cards"
         case collection = "Collection"
+        case decks = "Decks"
         var id: Self { self }
     }
 
@@ -19,6 +20,7 @@ final class Workspace {
     let addCards: AddCardsModel
     let collection: CollectionModel
     let sets: SetsModel
+    let decks: DecksModel
     /// The card whose details are open, if any.
     var detail: CardDetailModel?
     /// The file being imported, if any.
@@ -37,6 +39,10 @@ final class Workspace {
             catalogue: catalogue, session: session, sets: sets, settings: settings)
         collection = CollectionModel(catalogue: catalogue, session: session)
         self.sets = SetsModel(catalogue: catalogue, session: session, settings: settings)
+        decks = DecksModel(catalogue: catalogue, session: session, settings: settings)
+        collection.onRename = { [addCards] old, new in
+            if addCards.defaults.place == old { addCards.defaults.place = new }
+        }
     }
 
     /// Moves every screen to a newer catalogue, without losing what's typed or selected.
@@ -45,6 +51,7 @@ final class Workspace {
         try await collection.use(new)
         addCards.use(new, sets: newSets)
         sets.use(new)
+        decks.use(new)
         catalogue = new
     }
 
@@ -60,6 +67,7 @@ final class Workspace {
         case .add: addCards.selectedPrinting
         case .collection where collection.layout == .sets: sets.selectedPrinting
         case .collection: collection.selected.first?.card?.printing
+        case .decks: decks.selectedPrinting
         }
         if let printing { showDetails(of: printing) }
     }
@@ -76,6 +84,7 @@ final class Workspace {
         case .add: addCards.undoLast()
         case .collection where collection.layout == .sets: return // nothing changes there
         case .collection: collection.undo()
+        case .decks: decks.undo()
         }
         addCards.refreshRecent()
     }

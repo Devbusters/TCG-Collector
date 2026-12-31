@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 import Samples
 @testable import CatalogueKit
@@ -170,6 +171,78 @@ import Samples
         #expect(abs(file.updatedAt.timeIntervalSince1970 - 1_798_625_195.128) < 0.01)
     }
 
+    @Test func keepsWhatEachCardSays() async throws {
+        let catalogue = try await sample(extra: [Self.steamVents, Self.reversible, Self.fire], rulings: [
+            #"{"oracle_id": "vents", "source": "wotc", "published_at": "2020-01-02", "comment": "Second."}"#,
+            #"{"oracle_id": "vents", "source": "wotc", "published_at": "2019-01-02", "comment": "First."}"#,
+            #"{"oracle_id": "fire", "source": "wotc", "published_at": "2019-01-02", "comment": "First."}"#,
+            #"{"oracle_id": "digital", "source": "wotc", "published_at": "2019-01-02", "comment": "Lost."}"#,
+        ])
+        let vents = try #require(try await catalogue.rules(ofCard: "vents"))
+        #expect(vents.faces == [CardFace(name: "Steam Vents", manaCost: "", type: "Land", text: "{T}: Add {U}.")])
+        #expect(vents.legalities == ["modern": "legal", "vintage": "restricted"])
+        #expect(vents.colorIdentity == ["U", "R"] && vents.keywords == ["Shock"])
+        #expect(vents.rulings.map(\.text) == ["First.", "Second."])
+        #expect(try await catalogue.flavorText(ofPrinting: "rev-1").isEmpty)
+
+        let fire = try #require(try await catalogue.rules(ofCard: "fire"))
+        #expect(fire.faces.map(\.name) == ["Fire", "Ice"] && fire.faces.map(\.power) == ["1", nil])
+        #expect(fire.manaValue == 4 && fire.rulings.count == 1)
+        #expect(try await catalogue.flavorText(ofPrinting: "apc-128") == ["", "Cold."])
+        #expect(try await catalogue.rules(ofCard: "gone") == nil)
+    }
+
+    @Test func namesReversibleCardsOnce() async throws {
+        // Whichever printing comes first.
+        for extra in [[Self.steamVents, Self.reversible], [Self.reversible, Self.steamVents], [Self.reversible]] {
+            let catalogue = try await sample(extra: extra)
+            #expect(try await Set(names(catalogue, "steam")) == ["Steam Vents"])
+            #expect(try await catalogue.rules(ofCard: "vents")?.faces.count == 1)
+        }
+    }
+
+    @Test func usesTheNewestOfTheIncludedAndDownloadedCatalogues() async throws {
+        let file = try write(SampleCards.cards, name: "cards.gz")
+        let appFolder = folder.appending(path: "app")
+        _ = try await CatalogueStore(folder: appFolder).replace(with: file, sourceDate: date)
+        let included = appFolder.appending(path: "catalogue.sqlite")
+        let store = CatalogueStore(folder: folder, included: included)
+        #expect(store.open()?.info.sourceDate == date && store.open()?.file == included)
+
+        _ = try await store.replace(with: file, sourceDate: date.addingTimeInterval(-86_400))
+        #expect(store.open()?.file == included)
+        let newer = try await store.replace(with: file, sourceDate: date.addingTimeInterval(86_400))
+        #expect(newer.file != included && store.open()?.file == newer.file)
+
+        // One from an earlier version of the app can't be used.
+        let old = try DatabaseQueue(path: newer.file.path)
+        try await old.write { try $0.execute(sql: "PRAGMA user_version = 1") }
+        #expect(store.open()?.file == included)
+        #expect(CatalogueStore(folder: folder, included: folder.appending(path: "none")).open() == nil)
+    }
+
+    private static let steamVents = """
+        {"id": "grn-257", "oracle_id": "vents", "name": "Steam Vents", "lang": "en", "layout": "normal", \
+        "released_at": "2018-10-05", "set": "grn", "set_name": "Guilds", "collector_number": "257", \
+        "rarity": "rare", "finishes": ["nonfoil"], "games": ["paper"], "prices": {}, "cmc": 0, \
+        "mana_cost": "", "type_line": "Land", "oracle_text": "{T}: Add {U}.", "color_identity": ["U", "R"], \
+        "keywords": ["Shock"], "legalities": {"modern": "legal", "vintage": "restricted", "pauper": "not_legal", "oldschool": "legal"}}
+        """
+    private static let reversible = """
+        {"id": "rev-1", "name": "Steam Vents // Steam Vents", "lang": "en", "layout": "reversible_card", \
+        "released_at": "2024-10-05", "set": "rev", "set_name": "Rev", "collector_number": "1", \
+        "rarity": "rare", "finishes": ["foil"], "games": ["paper"], "prices": {}, "card_faces": [\
+        {"name": "Steam Vents", "oracle_id": "vents", "type_line": "Land", "oracle_text": "{T}: Add {U}."}, \
+        {"name": "Steam Vents", "oracle_id": "vents", "type_line": "Land", "oracle_text": "{T}: Add {U}."}]}
+        """
+    private static let fire = """
+        {"id": "apc-128", "oracle_id": "fire", "name": "Fire // Ice", "lang": "en", "layout": "split", \
+        "released_at": "2001-06-04", "set": "apc", "set_name": "Apocalypse", "collector_number": "128", \
+        "rarity": "uncommon", "finishes": ["nonfoil"], "games": ["paper"], "prices": {}, "cmc": 4.0, "card_faces": [\
+        {"name": "Fire", "mana_cost": "{1}{R}", "type_line": "Instant", "oracle_text": "Burn.", "power": "1"}, \
+        {"name": "Ice", "mana_cost": "{1}{U}", "type_line": "Instant", "oracle_text": "Tap.", "flavor_text": "Cold."}]}
+        """
+
     /// Set TCG_BULK_FILE to a downloaded Scryfall file to check speed on the real data.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TCG_BULK_FILE"] != nil))
     func realDataIsFast() async throws {
@@ -222,9 +295,10 @@ import Samples
         try await catalogue.search(query).printings.map(\.name)
     }
 
-    private func sample() async throws -> Catalogue {
-        try await CatalogueStore(folder: folder)
-            .replace(with: try write(SampleCards.cards, name: "cards.gz"), sourceDate: date)
+    private func sample(extra: [String] = [], rulings: [String]? = nil) async throws -> Catalogue {
+        try await CatalogueStore(folder: folder).replace(
+            with: try write(SampleCards.cards + extra, name: "cards.gz"),
+            rulings: try rulings.map { try write($0, name: "rulings.gz") }, sourceDate: date)
     }
 
     private func write(_ lines: [String], name: String) throws -> URL {

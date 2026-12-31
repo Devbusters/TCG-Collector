@@ -110,9 +110,9 @@ private struct CollectionBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                TextField("Search your collection by name, set, type or notes", text: $model.searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.large)
+                ClearableField("Search by name, set, type, place or notes, or with filters (t:elf eur>5)",
+                               text: $model.searchText)
+                SearchHelpButton(isCollection: true)
                 Menu("Sort") {
                     Picker("Sort by", selection: sort) {
                         ForEach(Sort.allCases) { Text($0.rawValue).tag(Optional($0)) }
@@ -129,6 +129,16 @@ private struct CollectionBar: View {
                 filter("Condition", $model.filters.condition, model.game.conditions.map { ($0.id, $0.name) })
                 filter("Language", $model.filters.language, model.game.languages.map { ($0.id, $0.name) })
                 filter("Finish", $model.filters.finish, model.game.finishes.map { ($0.id, $0.name) })
+                filter("Place", $model.filters.place,
+                       (model.session.places.isEmpty ? [] : [("", "No place")])
+                           + model.session.places.map { ($0, $0) })
+                if let place = model.filters.place, !place.isEmpty { RenameButton(model: model, place: place) }
+            }
+            if model.isPreparingSearch {
+                Text("Getting the card data ready to search…").foregroundStyle(.secondary)
+            } else if !model.searchProblems.isEmpty {
+                Label(model.searchProblems.joined(separator: " "), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
             }
         }
         .padding()
@@ -180,6 +190,25 @@ private struct CollectionBar: View {
     }
 }
 
+private struct RenameButton: View {
+    var model: CollectionModel
+    var place: String
+    @State private var isNaming = false
+
+    var body: some View {
+        Button { isNaming = true } label: {
+            Label("Rename \(place)", systemImage: "pencil").labelStyle(.iconOnly)
+        }
+        .help("Rename \(place)")
+        .popover(isPresented: $isNaming) {
+            PlaceName(title: "New name for \(place)", name: place, button: "Rename") {
+                isNaming = false
+                model.renamePlace(place, to: $0)
+            }
+        }
+    }
+}
+
 private struct CollectionTable: View {
     @Bindable var model: CollectionModel
     var showDetails: (Printing) -> Void
@@ -210,18 +239,8 @@ private struct CollectionTable: View {
                 }
             }
             .width(min: 90, ideal: 150)
-            TableColumn("Condition", value: \.conditionRank) {
-                Text(model.game.name(ofCondition: $0.entry.details.condition))
-            }
-            .width(min: 70, ideal: 90)
-            TableColumn("Language", value: \.language).width(min: 60, ideal: 80)
-            TableColumn("Finish", value: \.finish).width(min: 50, ideal: 70)
-            TableColumn("Rarity", value: \.rarityRank) { Text($0.card?.printing.rarity.capitalized ?? "") }
-                .width(min: 60, ideal: 80)
-            TableColumn("Added", value: \.addedAt) {
-                Text($0.addedAt.dayText)
-            }
-            .width(min: 80, ideal: 120)
+            copyColumns
+            cardColumns
         }
         .contextMenu(forSelectionType: Int64.self) { ids in
             if let printing = printing(ids) {
@@ -230,6 +249,28 @@ private struct CollectionTable: View {
         } primaryAction: { ids in // a double-click, or Return
             if let printing = printing(ids) { showDetails(printing) }
         }
+    }
+
+    // Apart from the others because a table takes ten columns at most.
+    @TableColumnBuilder<CollectionItem, KeyPathComparator<CollectionItem>>
+    private var copyColumns: some TableColumnContent<CollectionItem, KeyPathComparator<CollectionItem>> {
+        TableColumn("Condition", value: \.conditionRank) {
+            Text(model.game.name(ofCondition: $0.entry.details.condition))
+        }
+        .width(min: 70, ideal: 90)
+        TableColumn("Language", value: \.language).width(min: 60, ideal: 80)
+        TableColumn("Finish", value: \.finish).width(min: 50, ideal: 70)
+        TableColumn("Place", value: \.place).width(min: 60, ideal: 100)
+    }
+
+    @TableColumnBuilder<CollectionItem, KeyPathComparator<CollectionItem>>
+    private var cardColumns: some TableColumnContent<CollectionItem, KeyPathComparator<CollectionItem>> {
+        TableColumn("Rarity", value: \.rarityRank) { Text($0.card?.printing.rarity.capitalized ?? "") }
+            .width(min: 60, ideal: 80)
+        TableColumn("Added", value: \.addedAt) {
+            Text($0.addedAt.dayText)
+        }
+        .width(min: 80, ideal: 120)
     }
 
     private func printing(_ ids: Set<Int64>) -> Printing? {
@@ -282,7 +323,9 @@ private struct CollectionCell: View {
                 Text("×\(item.quantity)").fontWeight(.semibold)
             }
             .font(.caption).monospacedDigit()
-            Text([model.game.name(ofCondition: item.entry.details.condition), item.language, item.finish]
+            // The place comes first, because it's what sets copies apart most.
+            Text(((item.place.isEmpty ? [] : [item.place])
+                + [model.game.name(ofCondition: item.entry.details.condition), item.language, item.finish])
                 .joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             HStack {

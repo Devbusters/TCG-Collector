@@ -10,16 +10,15 @@ struct ShoppingListView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Missing from \(model.set.name)").font(.title2.bold())
+                Text("Missing from \(model.subject)").font(.title2.bold())
                 HStack {
                     Picker("Sort by", selection: $model.sort) {
                         ForEach(ShoppingListModel.Sort.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .fixedSize()
                     Text("Up to \(model.session.currency.symbol)")
-                    TextField("Any price", text: $model.limitText)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 90)
+                    ClearableField("Any price", text: $model.limitText)
+                        .frame(width: 100)
                         .help("The most to pay for one card. Cards without a price are left out.")
                     if model.limitIsUnclear {
                         Text("Type an amount, like 2.50").foregroundStyle(.orange)
@@ -55,10 +54,14 @@ struct ShoppingListView: View {
             List(items) { item in
                 Toggle(isOn: Binding { model.isIncluded(item) } set: { model.setIncluded($0, item) }) {
                     HStack {
-                        Text(item.card.printing.collectorNumber)
+                        Text(model.mixesSets
+                             ? "\(item.card.printing.setCode.uppercased()) \(item.card.printing.collectorNumber)"
+                             : item.card.printing.collectorNumber)
+                            .lineLimit(1)
                             .foregroundStyle(.secondary)
-                            .frame(width: 50, alignment: .trailing)
-                        Text(item.card.printing.name).lineLimit(1)
+                            .frame(width: model.mixesSets ? 100 : 50, alignment: .trailing)
+                        Text(item.count == 1 ? item.card.printing.name : "\(item.count) × \(item.card.printing.name)")
+                            .lineLimit(1)
                         Spacer()
                         Text(item.price?.text(game: model.session.game, currency: model.session.currency)
                              ?? "No price")
@@ -135,7 +138,7 @@ struct ShoppingListView: View {
     private func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
-        panel.nameFieldStringValue = "\(model.set.name.replacing("/", with: "-")) missing.txt"
+        panel.nameFieldStringValue = "\(model.subject.replacing("/", with: "-")) missing.txt"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {

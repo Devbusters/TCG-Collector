@@ -14,6 +14,13 @@ struct SearchField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = FocusedTextField()
         field.delegate = context.coordinator
+        // A cell of our own starts as a label.
+        field.isEditable = true
+        field.isSelectable = true
+        field.isBezeled = true
+        field.drawsBackground = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
         field.font = .systemFont(ofSize: 18)
         field.bezelStyle = .roundedBezel
         field.controlSize = .large
@@ -71,7 +78,21 @@ struct SearchField: NSViewRepresentable {
     }
 }
 
+/// Leaves room at the end for a clear button.
+private final class RoomyCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var area = super.drawingRect(forBounds: rect)
+        area.size.width -= 24
+        return area
+    }
+}
+
 private final class FocusedTextField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { RoomyCell.self }
+        set {}
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         window?.makeFirstResponder(self)

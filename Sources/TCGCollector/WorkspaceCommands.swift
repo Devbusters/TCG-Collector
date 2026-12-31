@@ -15,7 +15,8 @@ struct WorkspaceCommands: Commands {
     private var workspace: Workspace? {
         guard let workspace = app.workspace, workspace.detail == nil,
               workspace.importing == nil,
-              workspace.sets.shoppingList == nil else { return nil }
+              workspace.sets.shoppingList == nil,
+              workspace.decks.shoppingList == nil, workspace.decks.creating == nil else { return nil }
         return workspace
     }
 
@@ -36,6 +37,8 @@ struct WorkspaceCommands: Commands {
         CommandGroup(before: .toolbar) {
             Button("All Cards") { workspace?.screen = .add }.keyboardShortcut("n")
             Button("Collection") { workspace?.screen = .collection }.keyboardShortcut("b")
+            Button("Decks") { workspace?.screen = .decks }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Card Details") { workspace?.showSelectedDetails() }.keyboardShortcut("i")
             Divider()
             Button("Bigger Cards") { workspace?.session.zoom(by: CardSize.step) }
@@ -117,10 +120,10 @@ struct WorkspaceCommands: Commands {
         }
     }
 
-    /// Text being edited on the collection screen has its own undo, which goes first.
+    /// Text being edited outside the All Cards screen has its own undo, which goes first.
     private func undo() {
         guard let workspace else { return }
-        if workspace.screen == .collection,
+        if workspace.screen != .add,
            let text = NSApp.keyWindow?.firstResponder as? NSTextView,
            let manager = text.undoManager, manager.canUndo {
             manager.undo()

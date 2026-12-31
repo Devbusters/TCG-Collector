@@ -69,6 +69,8 @@ struct ImportPlan: Sendable, Equatable {
         if withoutCondition > 0, !counts.keys.contains(where: { $0.hasSuffix("becomes Near Mint") }) {
             counts["No condition is given, so Near Mint is used"] = withoutCondition
         }
+        let placed = cards.count { !$0.line.place.isEmpty }
+        if placed > 0 { counts["The binder or box is kept as the card's place"] = placed }
         notes = counts.map { Note(text: $0.key, lines: $0.value) }
             .sorted { ($1.lines, $0.text) < ($0.lines, $1.text) }
     }
@@ -103,7 +105,8 @@ struct ImportPlan: Sendable, Equatable {
                     language: card.language,
                     paid: card.line.paidCents.map {
                         Paid(cents: $0, currency: card.line.paidCurrency ?? currency.rawValue)
-                    }),
+                    },
+                    place: card.line.place),
                 quantity: card.line.quantity, addedAt: card.line.addedAt ?? date,
                 notes: card.line.notes)
         }

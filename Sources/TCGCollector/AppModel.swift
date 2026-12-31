@@ -60,7 +60,8 @@ final class AppModel {
         self.folder = folder
         self.settings = settings
         updatesDaily = settings.bool(forKey: "updatesDaily")
-        store = CatalogueStore(folder: folder)
+        store = CatalogueStore(
+            folder: folder, included: Bundle.main.url(forResource: "catalogue", withExtension: "sqlite"))
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         scryfall = ScryfallClient(appVersion: version as? String ?? "dev")
         images = ImageStore(folder: folder.appending(path: "Images"), scryfall: scryfall)

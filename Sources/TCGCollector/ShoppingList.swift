@@ -12,13 +12,13 @@ enum ShoppingFormat: String, CaseIterable, Identifiable {
     var linesPerPaste: Int { self == .cardmarket ? 150 : .max }
 
     /// One line for each different text. Printings that can't be told apart are added up.
-    func lines(_ cards: [CataloguedCard], includesSet: Bool) -> [String] {
+    func lines(_ cards: [CataloguedCard], counts: [Int]? = nil, includesSet: Bool) -> [String] {
         var order: [String] = []
         var amounts: [String: Int] = [:]
-        for card in cards {
+        for (index, card) in cards.enumerated() {
             let text = line(card, includesSet: includesSet)
             if amounts[text] == nil { order.append(text) }
-            amounts[text, default: 0] += 1
+            amounts[text, default: 0] += counts?[index] ?? 1
         }
         return order.map { "\(amounts[$0]!) \($0)" }
     }
@@ -55,29 +55,34 @@ enum ShoppingFormat: String, CaseIterable, Identifiable {
     }
 }
 
-/// The cards missing from a set, and which of them to buy.
+/// The cards missing from a set or a deck, and which of them to buy.
 @MainActor @Observable
 final class ShoppingListModel: Identifiable {
     struct Item: Identifiable, Equatable {
         var card: CataloguedCard
         /// The price of the first finish that has one.
         var price: FinishPrice?
+        /// How many are missing.
+        var count = 1
         var id: String { card.id }
     }
 
     enum Sort: String, CaseIterable, Identifiable {
-        case number = "Number", cheapest = "Cheapest", dearest = "Most Expensive"
+        case usual = "In Order", cheapest = "Cheapest", dearest = "Most Expensive"
         var id: Self { self }
     }
 
-    let set: CardSet
+    struct Wanted { var printingID: String; var count = 1 }
+
+    /// What the cards are missing from.
+    let subject: String
     let session: CollectionSession
     var format: ShoppingFormat {
         didSet { settings.set(format.rawValue, forKey: "shoppingFormat") }
     }
-    /// Off when a shop doesn't recognise the set's name.
-    var includesSet = true
-    var sort = Sort.number
+    /// Off when any printing will do, or a shop doesn't recognise the set's name.
+    var includesSet: Bool
+    var sort = Sort.usual
     /// The most to pay for one card, as typed. Empty means any price.
     var limitText = ""
     /// Cards unticked by hand.
@@ -85,17 +90,18 @@ final class ShoppingListModel: Identifiable {
     private(set) var hasLoaded = false
     private(set) var problem: String?
 
-    private let printings: [Printing]
+    private let wanted: [Wanted]
     private let catalogue: Catalogue
     private let settings: UserDefaults
-    private var cards: [CataloguedCard] = []
+    private var cards: [(card: CataloguedCard, count: Int)] = []
 
     init(
-        set: CardSet, printings: [Printing], catalogue: Catalogue, session: CollectionSession,
-        settings: UserDefaults
+        subject: String, wanted: [Wanted], includesSet: Bool = true, catalogue: Catalogue,
+        session: CollectionSession, settings: UserDefaults
     ) {
-        self.set = set
-        self.printings = printings
+        self.subject = subject
+        self.wanted = wanted
+        self.includesSet = includesSet
         self.catalogue = catalogue
         self.session = session
         self.settings = settings
@@ -104,13 +110,16 @@ final class ShoppingListModel: Identifiable {
 
     func load() async {
         do {
-            let found = try await catalogue.cards(withIDs: printings.map(\.id))
-            cards = printings.compactMap { found[$0.id] }
+            let found = try await catalogue.cards(withIDs: wanted.map(\.printingID))
+            cards = wanted.compactMap { wanted in found[wanted.printingID].map { ($0, wanted.count) } }
         } catch {
             problem = error.localizedDescription
         }
         hasLoaded = true
     }
+
+    /// Whether numbers alone don't say which cards they are.
+    var mixesSets: Bool { Set(cards.map(\.card.printing.setCode)).count > 1 }
 
     /// In cents, or nil if nothing usable is typed.
     var limit: Int? { Currency.cents(from: limitText) }
@@ -124,10 +133,10 @@ final class ShoppingListModel: Identifiable {
     var items: [Item] {
         let limit = limit
         let items = cards
-            .map { Item(card: $0, price: $0.firstPrice(game: session.game, currency: session.currency)) }
+            .map { Item(card: $0.card, price: $0.card.firstPrice(game: session.game, currency: session.currency), count: $0.count) }
             .filter { item in limit.map { item.price != nil && item.price!.cents <= $0 } ?? true }
         switch sort {
-        case .number: return items
+        case .usual: return items
         case .cheapest: return items.sorted { ($0.price?.cents ?? .max) < ($1.price?.cents ?? .max) }
         case .dearest: return items.sorted { ($0.price?.cents ?? -1) > ($1.price?.cents ?? -1) }
         }
@@ -140,7 +149,7 @@ final class ShoppingListModel: Identifiable {
     }
 
     func includeAll(_ isIncluded: Bool) {
-        if isIncluded { excluded = [] } else { excluded = Set(cards.map(\.id)) }
+        if isIncluded { excluded = [] } else { excluded = Set(cards.map(\.card.id)) }
     }
 
     var chosen: [Item] { items.filter(isIncluded) }
@@ -148,15 +157,18 @@ final class ShoppingListModel: Identifiable {
     var summary: String {
         let chosen = chosen
         if chosen.isEmpty { return "No cards chosen" }
-        let prices = chosen.compactMap(\.price?.cents)
-        let cards = "\(chosen.count.formatted()) \(chosen.count == 1 ? "card" : "cards")"
-        if prices.isEmpty { return "\(cards), none with a price" }
-        let total = "\(cards), about \(session.currency.format(prices.reduce(0, +)) as String)"
-        let unpriced = chosen.count - prices.count
+        let count = chosen.reduce(0) { $0 + $1.count }
+        let unpriced = chosen.reduce(0) { $0 + ($1.price == nil ? $1.count : 0) }
+        let cards = "\(count.formatted()) \(count == 1 ? "card" : "cards")"
+        if unpriced == count { return "\(cards), none with a price" }
+        let total = "\(cards), about \(session.currency.format(chosen.reduce(0) { $0 + ($1.price?.cents ?? 0) * $1.count }) as String)"
         return unpriced == 0 ? total : "\(total) plus \(unpriced.formatted()) without a price"
     }
 
-    var lines: [String] { format.lines(chosen.map(\.card), includesSet: includesSet) }
+    var lines: [String] {
+        let chosen = chosen
+        return format.lines(chosen.map(\.card), counts: chosen.map(\.count), includesSet: includesSet)
+    }
 
     /// The lines in parts small enough to paste at once.
     var parts: [Range<Int>] {

@@ -12,6 +12,8 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "TCGCollector", dependencies: ["CatalogueKit", "CollectionKit"]),
+        // Makes the catalogue that is included in the app. See scripts/build-dmg.sh.
+        .executableTarget(name: "MakeCatalogue", dependencies: ["CatalogueKit"]),
         // Card data, which can be downloaded again at any time, and past prices, which can't.
         .target(
             name: "CatalogueKit",

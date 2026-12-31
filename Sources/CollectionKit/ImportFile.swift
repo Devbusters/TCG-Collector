@@ -35,6 +35,8 @@ public struct ImportFile: Sendable, Equatable {
         public var paidCurrency: String?
         public var addedAt: Date?
         public var notes = ""
+        /// The binder or box. Empty if the file doesn't say.
+        public var place = ""
     }
 
     /// A line that can't be imported.
@@ -144,6 +146,7 @@ public struct ImportFile: Sendable, Equatable {
             if line.addedAt == nil { note("The date added can't be read, so today's is used") }
         }
 
+        line.place = value(.place)
         let marks = [(Column.misprint, "Misprint"), (.altered, "Altered"), (.signed, "Signed")]
             .filter { isTrue($0.0) }.map(\.1).joined(separator: ", ")
         line.notes = [marks, value(.notes)].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -200,7 +203,7 @@ public struct ImportFile: Sendable, Equatable {
 
 private enum Column: CaseIterable {
     case quantity, name, setCode, setName, collectorNumber, sourceID, finish, condition, language
-    case price, currency, addedAt, notes, game, misprint, altered, signed, proxy
+    case price, currency, addedAt, notes, place, game, misprint, altered, signed, proxy
 
     /// What apps call it, without spaces or capitals. The first one a file has is used.
     var names: [String] {
@@ -218,6 +221,7 @@ private enum Column: CaseIterable {
         case .currency: ["purchasepricecurrency", "currency"]
         case .addedAt: ["dateadded", "added"]
         case .notes: ["notes", "note", "comment", "comments"]
+        case .place: ["location", "bindername", "binder", "place", "storage"]
         case .game: ["game"]
         case .misprint: ["misprint"]
         case .altered: ["altered", "alter"]

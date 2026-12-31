@@ -22,7 +22,7 @@ public enum CollectionError: LocalizedError, Equatable {
 public struct CollectionStore: Sendable {
     public let file: URL
     public let backupFolder: URL
-    private let database: DatabaseQueue
+    let database: DatabaseQueue
 
     /// Opens the collection, creating it if there is none. A file that can't be read is
     /// left alone and reported, never replaced.
@@ -107,6 +107,38 @@ public struct CollectionStore: Sendable {
                 CREATE UNIQUE INDEX entry_identity ON entry (
                     game, source, source_id, finish, condition, language,
                     ifnull(paid_cents, -1), ifnull(paid_currency, ''));
+                """)
+        }
+        migrator.registerMigration("3 places") { db in
+            // Copies in different places are kept apart.
+            try db.execute(sql: """
+                ALTER TABLE entry ADD COLUMN place TEXT NOT NULL DEFAULT '';
+                DROP INDEX entry_identity;
+                CREATE UNIQUE INDEX entry_identity ON entry (
+                    game, source, source_id, finish, condition, language,
+                    ifnull(paid_cents, -1), ifnull(paid_currency, ''), place);
+                """)
+        }
+        migrator.registerMigration("4 decks") { db in
+            try db.execute(sql: """
+                CREATE TABLE deck (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    format TEXT NOT NULL,
+                    created_at DATETIME NOT NULL
+                );
+                CREATE TABLE deck_card (
+                    deck_id INTEGER NOT NULL REFERENCES deck (id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL,
+                    card_id TEXT NOT NULL,
+                    card_name TEXT NOT NULL,
+                    printing_id TEXT,
+                    board TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK (quantity > 0),
+                    PRIMARY KEY (deck_id, position)
+                ) WITHOUT ROWID;
                 """)
         }
         return migrator
@@ -246,6 +278,13 @@ public struct CollectionStore: Sendable {
         }
     }
 
+    /// Every place with cards in it, by name.
+    public func places() throws -> [String] {
+        try database.read { db in
+            try String.fetchAll(db, sql: "SELECT DISTINCT place FROM entry WHERE place <> ''")
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     /// How many copies of each printing there are, by the source's ID, whatever their details.
     public func quantities(game: String, source: String) throws -> [String: Int] {
         try database.read { db in
@@ -271,11 +310,11 @@ public struct CollectionStore: Sendable {
         try Row.fetchOne(db.cachedStatement(sql: """
             SELECT * FROM entry WHERE game = ? AND source = ? AND source_id = ?
                 AND finish = ? AND condition = ? AND language = ?
-                AND paid_cents IS ? AND paid_currency IS ?
+                AND paid_cents IS ? AND paid_currency IS ? AND place = ?
             """), arguments: [
                 entry.card.game, entry.card.source, entry.card.sourceID,
                 entry.details.finish, entry.details.condition, entry.details.language,
-                entry.details.paid?.cents, entry.details.paid?.currency,
+                entry.details.paid?.cents, entry.details.paid?.currency, entry.details.place,
             ]).map(Self.entry)
     }
 
@@ -298,14 +337,14 @@ public struct CollectionStore: Sendable {
         try db.cachedStatement(sql: """
             INSERT INTO entry (id, game, source, source_id, card_name, set_code, set_name,
                 collector_number, finish, condition, language, quantity, added_at, notes,
-                paid_cents, paid_currency)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                paid_cents, paid_currency, place)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """).execute(arguments: [
                 id, entry.card.game, entry.card.source, entry.card.sourceID, entry.card.name,
                 entry.card.setCode, entry.card.setName, entry.card.collectorNumber,
                 entry.details.finish, entry.details.condition, entry.details.language,
                 entry.quantity, entry.addedAt, entry.notes,
-                entry.details.paid?.cents, entry.details.paid?.currency,
+                entry.details.paid?.cents, entry.details.paid?.currency, entry.details.place,
             ])
     }
 
@@ -315,16 +354,16 @@ public struct CollectionStore: Sendable {
         let row = try Row.fetchOne(db, sql: """
             INSERT INTO entry (game, source, source_id, card_name, set_code, set_name,
                 collector_number, finish, condition, language, quantity, added_at,
-                paid_cents, paid_currency)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                paid_cents, paid_currency, place)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (game, source, source_id, finish, condition, language,
-                    ifnull(paid_cents, -1), ifnull(paid_currency, ''))
+                    ifnull(paid_cents, -1), ifnull(paid_currency, ''), place)
                 DO UPDATE SET quantity = quantity + excluded.quantity
             RETURNING *
             """, arguments: [
                 card.game, card.source, card.sourceID, card.name, card.setCode, card.setName,
                 card.collectorNumber, details.finish, details.condition, details.language,
-                count, date, details.paid?.cents, details.paid?.currency,
+                count, date, details.paid?.cents, details.paid?.currency, details.place,
             ])
         return entry(row!) // RETURNING always gives the row that was written
     }
@@ -356,7 +395,8 @@ public struct CollectionStore: Sendable {
                 collectorNumber: row["collector_number"]),
             details: CopyDetails(
                 finish: row["finish"], condition: row["condition"], language: row["language"],
-                paid: (row["paid_cents"] as Int?).map { Paid(cents: $0, currency: row["paid_currency"]) }),
+                paid: (row["paid_cents"] as Int?).map { Paid(cents: $0, currency: row["paid_currency"]) },
+                place: row["place"]),
             quantity: row["quantity"],
             addedAt: row["added_at"],
             notes: row["notes"])
@@ -367,7 +407,7 @@ public struct CollectionStore: Sendable {
     static let backupsKept = 30
 
     /// Saves a copy of the collection as today's backup, if it changed since the last one.
-    /// An empty collection isn't copied, so losing every card can't overwrite a good backup.
+    /// An empty one isn't copied, so losing everything can't overwrite a good backup.
     public func backUpIfNeeded(now: Date = .now) throws {
         let files = FileManager.default
         try files.createDirectory(at: backupFolder, withIntermediateDirectories: true)
@@ -375,7 +415,7 @@ public struct CollectionStore: Sendable {
         if let latest = existing.last,
            try modificationDate(latest) >= modificationDate(file) { return }
         let isEmpty = try database.read { db in
-            try !Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM entry)")!
+            try !Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM entry) OR EXISTS (SELECT 1 FROM deck)")!
         }
         if isEmpty { return }
 

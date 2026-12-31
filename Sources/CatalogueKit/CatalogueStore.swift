@@ -8,14 +8,24 @@ public struct CatalogueStore: Sendable {
     }
 
     private let folder: URL
+    private let included: URL?
     private var file: URL { folder.appending(path: "catalogue.sqlite") }
 
-    public init(folder: URL) {
+    /// - Parameters:
+    ///   - folder: where downloaded catalogues go.
+    ///   - included: the catalogue that came with the app, if any. It's never changed.
+    public init(folder: URL, included: URL? = nil) {
         self.folder = folder
+        self.included = included
     }
 
+    /// The newest catalogue this version can use, downloaded or included with the app.
     public func open() -> Catalogue? {
-        Catalogue(url: file)
+        let downloaded = Catalogue(url: file)
+        guard let included = included.flatMap(Catalogue.init) else { return downloaded }
+        guard let downloaded else { return included }
+        return Self.isNewer(included.info.sourceDate, than: downloaded.info.sourceDate)
+            ? included : downloaded
     }
 
     /// Downloads today's cards and prices and swaps them in. If anything fails, the current
@@ -28,11 +38,14 @@ public struct CatalogueStore: Sendable {
         progress: @escaping @Sendable (Progress) -> Void
     ) async throws -> Catalogue? {
         progress(.downloading(fraction: 0))
-        let bulk = try await scryfall.bulkFile()
+        let bulk = try await scryfall.bulkFile(.cards)
         guard Self.isNewer(bulk.updatedAt, than: current) else { return nil }
+        let rulings = try await scryfall.download(try await scryfall.bulkFile(.rulings))
+        defer { try? FileManager.default.removeItem(at: rulings) }
         let download = try await scryfall.download(bulk) { progress(.downloading(fraction: $0)) }
         defer { try? FileManager.default.removeItem(at: download) }
-        return try await replace(with: download, sourceDate: bulk.updatedAt, progress: progress)
+        return try await replace(
+            with: download, rulings: rulings, sourceDate: bulk.updatedAt, progress: progress)
     }
 
     /// Dates are saved to the millisecond, so a tiny difference means the same file.
@@ -43,6 +56,7 @@ public struct CatalogueStore: Sendable {
     @concurrent
     func replace(
         with download: URL,
+        rulings: URL? = nil,
         sourceDate: Date,
         progress: @escaping @Sendable (Progress) -> Void = { _ in }
     ) async throws -> Catalogue {
@@ -52,12 +66,12 @@ public struct CatalogueStore: Sendable {
         try? FileManager.default.removeItem(at: new) // left by an interrupted update
         defer { try? FileManager.default.removeItem(at: new) }
 
-        try CatalogueImporter.build(from: download, to: new, sourceDate: sourceDate) {
+        try CatalogueImporter.build(from: download, rulings: rulings, to: new, sourceDate: sourceDate) {
             progress(.importing(printings: $0))
         }
         guard Catalogue(url: new) != nil else { throw CatalogueError.unexpectedFormat }
         _ = try FileManager.default.replaceItemAt(file, withItemAt: new)
-        guard let catalogue = open() else { throw CatalogueError.unexpectedFormat }
+        guard let catalogue = Catalogue(url: file) else { throw CatalogueError.unexpectedFormat }
         return catalogue
     }
 }

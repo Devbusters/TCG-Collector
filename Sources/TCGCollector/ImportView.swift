@@ -98,7 +98,7 @@ struct ImportView: View {
             "The file also has cards you have \(count(model.sharedCopies, "copy", "copies")) of. If those are the same copies, they will be counted twice. \(undo)"
         case .keep: undo
         case .replace:
-            "The \(count(model.ownedCopies, "card")) in the app now will be removed, with their notes and prices paid. \(undo)"
+            "The \(count(model.ownedCopies, "card")) in the app now will be removed, with their notes, places and prices paid. Decks stay. \(undo)"
         }
     }
 

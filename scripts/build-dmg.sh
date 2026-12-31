@@ -17,10 +17,14 @@ staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 app="$staging/$name.app"
 
+# Today's card data goes inside the app, so it works offline from the first launch.
+swift build -c release --product MakeCatalogue
+"$(swift build -c release --show-bin-path)/MakeCatalogue" .build/catalogue
+
 rm -rf dist
 mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/TCGCollector"
-cp Resources/AppIcon.icns "$app/Contents/Resources/"
+cp Resources/AppIcon.icns .build/catalogue/catalogue.sqlite "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -47,5 +51,5 @@ codesign --verify --strict "$app"
 
 ditto "$app" "dist/$name.app"
 ln -s /Applications "$staging/Applications"
-hdiutil create -volname "$name" -srcfolder "$staging" -format UDZO -ov "$dmg"
+hdiutil create -volname "$name" -srcfolder "$staging" -format ULFO -ov "$dmg"
 echo "Built $dmg and dist/$name.app"
