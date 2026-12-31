@@ -18,6 +18,11 @@ final class CollectionSession {
     /// What prices are shown in.
     var currency: Currency { didSet { settings.set(currency.rawValue, forKey: "currency") } }
 
+    /// Which part of a card's details was last looked at.
+    var detailTab: DetailTab {
+        didSet { settings.set(detailTab.rawValue, forKey: "detailTab") }
+    }
+
     /// How wide cards are in every grid, at least.
     var cardWidth: Double {
         didSet { settings.set(String(cardWidth), forKey: "cardWidth") }
@@ -35,6 +40,7 @@ final class CollectionSession {
         self.store = store
         self.settings = settings
         currency = settings.string(forKey: "currency").flatMap(Currency.init) ?? .euro
+        detailTab = settings.string(forKey: "detailTab").flatMap(DetailTab.init) ?? .card
         let width = settings.string(forKey: "cardWidth").flatMap(Double.init) ?? CardSize.usual
         cardWidth = CardSize.range.contains(width) ? width : CardSize.usual
         owned = try store.quantities(game: game.id, source: source)

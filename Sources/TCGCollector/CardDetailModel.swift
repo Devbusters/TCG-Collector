@@ -9,6 +9,9 @@ final class CardDetailModel: Identifiable {
     let session: CollectionSession
     let priceDate: Date
     private(set) var printings: [CataloguedCard] = []
+    /// Nil until it's read.
+    private(set) var rules: CardRules?
+    private var flavor: (printing: String, texts: [String])?
     private(set) var problem: String?
     /// The ID of the printing being looked at.
     var selection: String?
@@ -42,6 +45,7 @@ final class CardDetailModel: Identifiable {
         guard printings.isEmpty else { return }
         do {
             printings = try await catalogue.printings(ofCard: start.cardID)
+            rules = try await catalogue.rules(ofCard: start.cardID)
         } catch {
             problem = error.localizedDescription
         }
@@ -56,6 +60,17 @@ final class CardDetailModel: Identifiable {
         _ = session.revision // so the view updates when the collection does
         return (try? session.entries(ofPrinting: printing.id)) ?? []
     }
+
+    /// Reads what belongs to the printing being looked at.
+    func loadPrinting() async {
+        let id = printing.id
+        if let texts = try? await catalogue.flavorText(ofPrinting: id), id == printing.id {
+            flavor = (id, texts)
+        }
+        await loadHistory()
+    }
+
+    var flavorText: [String] { flavor?.printing == printing.id ? flavor!.texts : [] }
 
     /// Reads the recorded prices of the printing being looked at.
     func loadHistory() async {

@@ -1,6 +1,6 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter, edit, import and export it, and see what it's worth.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. Search every printed card, with its rules text and rulings, even offline. Add the ones you own to your collection, then search, sort, filter, edit, import and export it, and see what it's worth.
 
 ## Build
 
@@ -8,19 +8,25 @@ Needs macOS 15 or later and Swift 6 (Xcode or its command line tools).
 
 - Run it: `swift run`
 - Test it: `bash scripts/test.sh`
-- Build the DMG into `dist/`, with the app beside it to try without installing: `bash scripts/build-dmg.sh 0.1.0`
+- Build the DMG, with today's card data, into `dist/`, with the app beside it to try without installing: `bash scripts/build-dmg.sh 0.1.0`
 
 The icon is drawn by `scripts/make-icon.swift`. After changing it, run `swift scripts/make-icon.swift` to update `Resources/AppIcon.icns`.
 
 ## Card data
 
-Card data comes from [Scryfall](https://scryfall.com/docs/api) and is stored in `~/Library/Application Support/TCG Collector/`. `catalogue.sqlite` can be deleted at any time, and the app will offer to download it again.
+Card data comes from [Scryfall](https://scryfall.com/docs/api) and comes with the app, so everything but card images works offline from the first launch. Updates are saved as `catalogue.sqlite` in `~/Library/Application Support/TCG Collector/`, and the app uses whichever is newer. That file can be deleted at any time.
+
+The data isn't in this repository. `build-dmg.sh` gets it from Scryfall and keeps it in `.build/catalogue` for a day. An app started with `swift run` has no data included, so it offers to download it.
 
 TCG Collector isn't produced or endorsed by Scryfall or Wizards of the Coast.
 
 Prices are Scryfall's daily estimates, saved with the catalogue. They come from Cardmarket and TCGplayer, and don't allow for condition or language.
 
 ⌘U gets the latest cards and prices. The app offers an update when they're over a week old, and Settings can turn on a daily one. Your collection isn't touched.
+
+## Card details
+
+⌘I or a double-click opens a card. It shows the current official rules text, which can differ from what's printed, with the formats it's legal in, its rulings, prices and every printing. The symbols are the app's own drawings.
 
 ## Price history
 

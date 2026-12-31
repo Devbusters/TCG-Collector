@@ -2,7 +2,7 @@ import GRDB
 
 enum CatalogueSchema {
     /// Raise this when the tables change. A catalogue with another version is downloaded again.
-    static let version = 1
+    static let version = 2
 
     static func create(in db: Database) throws {
         try db.execute(sql: """
@@ -40,7 +40,26 @@ enum CatalogueSchema {
                 artist TEXT,
                 finishes TEXT NOT NULL,
                 images TEXT NOT NULL,
+                flavor_text TEXT,
                 UNIQUE (source, source_id)
+            );
+
+            -- Apart from `card`, because it's large and only needed for one card at a time.
+            CREATE TABLE card_rules (
+                card_id INTEGER PRIMARY KEY REFERENCES card (id),
+                faces TEXT NOT NULL,
+                mana_value REAL NOT NULL,
+                color_identity TEXT NOT NULL,
+                keywords TEXT NOT NULL,
+                legalities TEXT NOT NULL
+            );
+
+            -- Many cards share a ruling, so each text is saved once.
+            CREATE TABLE ruling_text (id INTEGER PRIMARY KEY, text TEXT NOT NULL);
+            CREATE TABLE ruling (
+                card_id INTEGER NOT NULL REFERENCES card (id),
+                date TEXT NOT NULL,
+                text_id INTEGER NOT NULL REFERENCES ruling_text (id)
             );
 
             CREATE TABLE price (
@@ -67,6 +86,7 @@ enum CatalogueSchema {
             CREATE INDEX printing_by_card ON printing (card_id, released_at DESC);
             CREATE INDEX printing_by_number ON printing (set_id, collector_number);
             CREATE INDEX card_by_name ON card (name);
+            CREATE INDEX ruling_by_card ON ruling (card_id);
             PRAGMA user_version = \(version);
             """)
     }

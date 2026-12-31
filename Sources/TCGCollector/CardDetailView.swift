@@ -2,6 +2,11 @@ import CatalogueKit
 import CollectionKit
 import SwiftUI
 
+enum DetailTab: String, CaseIterable, Identifiable {
+    case card = "Card", rulings = "Rulings", prices = "Prices", printings = "Printings"
+    var id: Self { self }
+}
+
 struct CardDetailView: View {
     @Bindable var model: CardDetailModel
     @Environment(\.dismiss) private var dismiss
@@ -12,15 +17,8 @@ struct CardDetailView: View {
                 images
                 VStack(alignment: .leading, spacing: 14) {
                     heading
-                    prices
-                    owned
-                    if let chart = model.chart {
-                        Divider()
-                        PriceChartView(chart: chart, finish: $model.chartFinish, currency: model.session.currency, game: model.session.game)
-                            .id(model.printing.id) // so what's pointed at doesn't carry over
-                    }
-                    Divider()
-                    printings
+                    tabs
+                    tab.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
                 .frame(width: 400)
             }
@@ -35,9 +33,9 @@ struct CardDetailView: View {
             }
             .padding()
         }
-        .frame(height: 720)
+        .frame(height: 650)
         .task { await model.load() }
-        .task(id: model.selection) { await model.loadHistory() }
+        .task(id: model.selection) { await model.loadPrinting() }
     }
 
     private var images: some View {
@@ -50,15 +48,66 @@ struct CardDetailView: View {
         }
     }
 
+    private var tabs: some View {
+        @Bindable var session = model.session
+        return Picker("Show", selection: $session.detailTab) {
+            ForEach(DetailTab.allCases) { tab in
+                let count = switch tab {
+                case .rulings: model.rules?.rulings.count
+                case .printings: model.printings.isEmpty ? nil : model.printings.count
+                default: Int?.none
+                }
+                Text(count.map { "\(tab.rawValue) (\($0))" } ?? tab.rawValue).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    @ViewBuilder private var tab: some View {
+        switch model.session.detailTab {
+        case .card:
+            if let rules = model.rules {
+                CardRulesView(rules: rules, flavorText: model.flavorText)
+            } else {
+                loadingOrProblem
+            }
+        case .rulings:
+            if let rules = model.rules { RulingsView(rulings: rules.rulings) } else { loadingOrProblem }
+        case .prices:
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    prices
+                    owned
+                    if let chart = model.chart {
+                        Divider()
+                        PriceChartView(chart: chart, finish: $model.chartFinish, currency: model.session.currency,
+                                       game: model.session.game)
+                            .id(model.printing.id) // so what's pointed at doesn't carry over
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case .printings:
+            printings
+        }
+    }
+
+    @ViewBuilder private var loadingOrProblem: some View {
+        if let problem = model.problem {
+            Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+
     private var heading: some View {
         let printing = model.printing
         return VStack(alignment: .leading, spacing: 3) {
             Text(model.name).font(.title2.bold())
-            if let type = model.current?.facts.type { Text(type) }
             Text("\(printing.setName), \(printing.setCode.uppercased()) \(printing.collectorNumber)")
             Text([printing.rarity.capitalized, printing.artist.map { "Art by \($0)" }]
                 .compactMap { $0 }.joined(separator: ". "))
                 .foregroundStyle(.secondary)
+            Text(ownedSummary).foregroundStyle(.secondary)
         }
         .textSelection(.enabled)
     }
@@ -80,6 +129,13 @@ struct CardDetailView: View {
         } else if let problem = model.problem {
             Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
+    }
+
+    /// Shown above every tab, so the price and count are always in view.
+    private var ownedSummary: String {
+        let price = model.current.map(model.priceSummary)
+        let owned = model.owned(model.printing)
+        return [price, owned > 0 ? "\(owned) owned" : "Not owned"].compactMap { $0 }.joined(separator: ". ")
     }
 
     private var owned: some View {
@@ -109,9 +165,7 @@ struct CardDetailView: View {
 
     private var printings: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(model.printings.isEmpty ? "Printings" : model.printings.count == 1 ? "Only printing"
-                 : "\(model.printings.count) printings, \(model.ownedOfAll) owned")
-                .font(.headline)
+            Text("\(model.ownedOfAll) owned across every printing").foregroundStyle(.secondary)
             ScrollViewReader { scroll in
                 List(model.printings, selection: $model.selection) { card in
                     let owned = model.owned(card.printing)

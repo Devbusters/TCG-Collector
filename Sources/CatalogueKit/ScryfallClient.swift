@@ -17,9 +17,15 @@ public struct ScryfallClient: Sendable {
         userAgent = "TCGCollector/\(appVersion)"
     }
 
-    /// Where to find today's file of every printing, mostly in English.
-    func bulkFile() async throws -> BulkFile {
-        let url = URL(string: "https://api.scryfall.com/bulk-data/default_cards")!
+    enum Bulk: String {
+        /// Every printing, mostly in English.
+        case cards = "default_cards"
+        case rulings
+    }
+
+    /// Where to find today's file.
+    func bulkFile(_ bulk: Bulk) async throws -> BulkFile {
+        let url = URL(string: "https://api.scryfall.com/bulk-data/\(bulk.rawValue)")!
         let (data, response) = try await URLSession.shared.data(for: request(url))
         try check(response)
         guard let file = try? Self.decodeBulkFile(data) else {
@@ -39,7 +45,7 @@ public struct ScryfallClient: Sendable {
 
     /// Returns a temporary file, which the caller deletes.
     func download(
-        _ file: BulkFile, progress: @escaping @Sendable (Double) -> Void
+        _ file: BulkFile, progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
         let observer = DownloadObserver(progress: progress)
         let (url, response) = try await URLSession.shared.download(
