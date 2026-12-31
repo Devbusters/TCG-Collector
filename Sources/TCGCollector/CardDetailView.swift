@@ -14,6 +14,11 @@ struct CardDetailView: View {
                     heading
                     prices
                     owned
+                    if let chart = model.chart {
+                        Divider()
+                        PriceChartView(chart: chart, finish: $model.chartFinish, currency: model.session.currency, game: model.session.game)
+                            .id(model.printing.id) // so what's pointed at doesn't carry over
+                    }
                     Divider()
                     printings
                 }
@@ -30,8 +35,9 @@ struct CardDetailView: View {
             }
             .padding()
         }
-        .frame(height: 640)
+        .frame(height: 720)
         .task { await model.load() }
+        .task(id: model.selection) { await model.loadHistory() }
     }
 
     private var images: some View {

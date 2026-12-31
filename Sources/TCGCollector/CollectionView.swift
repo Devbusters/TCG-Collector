@@ -31,11 +31,15 @@ struct CollectionView: View {
                 Divider()
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                Text(summary)
-                    .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.dayText). They don't allow for condition or language.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(8)
+                HStack {
+                    Text(summary)
+                        .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.dayText). They don't allow for condition or language.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if model.layout == .images { CardSizeSlider(session: model.session) }
+                }
+                .padding(8)
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
             CollectionInspector(model: model, showDetails: showDetails)
@@ -240,7 +244,7 @@ private struct CollectionGrid: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)], spacing: 12) {
+            LazyVGrid(columns: CardSize.columns(model.session.cardWidth), spacing: CardSize.spacing) {
                 ForEach(model.visible) { item in
                     CollectionCell(model: model, item: item, isSelected: model.selection.contains(item.id)) {
                         if let printing = item.card?.printing { showDetails(printing) }
@@ -249,6 +253,7 @@ private struct CollectionGrid: View {
             }
             .padding(12)
         }
+        .keepsPlace(among: { model.visible.map(\.id) }, cardWidth: model.session.cardWidth)
         // Behind the cards, so clicking between them clears the selection.
         .background { Color.clear.contentShape(.rect).onTapGesture { model.selection = [] } }
         .focusable()
@@ -269,7 +274,7 @@ private struct CollectionCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            EntryImage(item: item)
+            EntryImage(item: item, isLarge: CardSize.needsLargeImages(model.session.cardWidth))
             Text(item.name).font(.callout).lineLimit(1)
             HStack {
                 Text("\(item.entry.card.setCode.uppercased()) \(item.entry.card.collectorNumber)")
@@ -312,10 +317,11 @@ private struct CollectionCell: View {
 
 struct EntryImage: View {
     var item: CollectionItem
+    var isLarge = false
 
     var body: some View {
         if let printing = item.card?.printing {
-            CardImage(printing: printing)
+            CardImage(printing: printing, isLarge: isLarge)
         } else {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(.quaternary)

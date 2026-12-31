@@ -12,14 +12,15 @@ import Testing
 
     @Test func listsAndSortsSets() async throws {
         let sets = try await makeWorkspace(["m10 146", "lea 161", "lea 161"]).sets
+        #expect(sets.visibleSets.count == 8) // every set, until the empty ones are hidden
+        sets.hidesEmptySets = true
         #expect(sets.visibleSets.map(\.id) == ["m10", "lea"])
         #expect(sets.visibleSets.map(sets.count) == [SetsModel.Count(owned: 1, total: 3), SetsModel.Count(owned: 1, total: 1)])
         sets.countsUniqueCards = true
         #expect(sets.visibleSets.map(sets.count) == [SetsModel.Count(owned: 1, total: 2), SetsModel.Count(owned: 1, total: 1)])
         sets.sort = .complete
         #expect(sets.visibleSets.map(\.id) == ["lea", "m10"])
-        sets.showsEmptySets = true
-        #expect(sets.visibleSets.count == 8)
+        sets.hidesEmptySets = false
         sets.searchText = "M1"
         #expect(sets.visibleSets.map(\.id) == ["m10"])
     }
@@ -27,7 +28,7 @@ import Testing
     @Test func showsWhatIsMissing() async throws {
         let workspace = try await makeWorkspace(["m10 147"])
         let sets = workspace.sets
-        sets.open(try #require(sets.visibleSets.first).set)
+        sets.open(try #require(sets.visibleSets.first { $0.id == "m10" }).set)
         await sets.refresh()
         func numbers(_ show: SetsModel.Show) -> [String] {
             sets.show = show

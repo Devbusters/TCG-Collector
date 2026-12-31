@@ -30,7 +30,7 @@ struct SetsView: View {
                 .fixedSize()
                 Toggle("Unique cards only", isOn: $model.countsUniqueCards)
                     .help("Count each different card once, rather than every printing of it")
-                Toggle("Sets I have none of", isOn: $model.showsEmptySets)
+                Toggle("Hide sets I have no cards from", isOn: $model.hidesEmptySets)
             }
             .padding(.horizontal).padding(.bottom)
             Divider()
@@ -44,11 +44,11 @@ struct SetsView: View {
                 ContentUnavailableView {
                     Label("No sets to show", systemImage: "square.stack")
                 } description: {
-                    Text(model.showsEmptySets ? "No set matches what you typed."
-                         : "Sets appear here once you own a card from them.")
+                    Text(model.hidesEmptySets ? "Sets you have no cards from are hidden."
+                         : "No set matches what you typed.")
                 } actions: {
-                    if !model.showsEmptySets {
-                        Button("Show Every Set") { model.showsEmptySets = true }
+                    if model.hidesEmptySets {
+                        Button("Show Every Set") { model.hidesEmptySets = false }
                     }
                 }
             } else {
@@ -90,7 +90,7 @@ private struct SetBar: View {
     var body: some View {
         HStack(spacing: 12) {
             ProgressView(value: count.fraction)
-                .tint(count.isComplete ? .green : .accentColor)
+                .tint(count.isComplete ? .green : count.owned == 0 ? .clear : .accentColor)
                 .accessibilityHidden(true) // the text beside it says the same
             Text("\(count.owned) of \(count.total)")
                 .frame(width: 95, alignment: .trailing)
@@ -127,6 +127,7 @@ private struct OpenSet: View {
                 Toggle("Unique cards only", isOn: $model.countsUniqueCards)
                     .help("Show each different card once, rather than every printing of it")
                 Spacer()
+                CardSizeSlider(session: model.session)
                 Button("List Missing Cards…") { model.openShoppingList() }
                     .disabled(model.missing.isEmpty)
                     .help("Prices for the missing cards, and a list to paste into a shop")
@@ -151,10 +152,11 @@ private struct OpenSet: View {
                 systemImage: model.show == .missing ? "checkmark.circle" : "rectangle.stack")
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)], spacing: 12) {
+                LazyVGrid(columns: CardSize.columns(model.session.cardWidth), spacing: CardSize.spacing) {
                     ForEach(cards) { printing in
                         SetCell(printing: printing, owned: model.owned(printing),
                                 isFaded: model.show == .all && model.owned(printing) == 0,
+                                isLarge: CardSize.needsLargeImages(model.session.cardWidth),
                                 isSelected: model.selection == printing.id,
                                 select: { model.selection = printing.id },
                                 showDetails: { showDetails(printing) })
@@ -162,6 +164,7 @@ private struct OpenSet: View {
                 }
                 .padding(12)
             }
+            .keepsPlace(among: { cards.map(\.id) }, cardWidth: model.session.cardWidth)
         }
     }
 }
@@ -171,6 +174,7 @@ private struct SetCell: View {
     var owned: Int
     /// Sets missing cards apart when they're shown among the owned ones.
     var isFaded: Bool
+    var isLarge: Bool
     var isSelected: Bool
     var select: () -> Void
     var showDetails: () -> Void
@@ -178,7 +182,7 @@ private struct SetCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // Faded, not turned grey, because Scryfall doesn't allow desaturating card images.
-            CardImage(printing: printing).opacity(isFaded && !isSelected ? 0.35 : 1)
+            CardImage(printing: printing, isLarge: isLarge).opacity(isFaded && !isSelected ? 0.35 : 1)
             Text(printing.name).font(.callout).lineLimit(1)
             HStack {
                 Text(printing.collectorNumber).monospacedDigit()

@@ -3,7 +3,7 @@ import CollectionKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The menus. Every choice on the add screen has a shortcut. ⌘ sets what new cards get, and
+/// The menus. Every choice on the All Cards screen has a shortcut. ⌘ sets what new cards get, and
 /// ⌥⌘ corrects the card just added.
 ///
 /// Items are always enabled and have fixed names. macOS updates both late, which leaves shortcuts
@@ -34,9 +34,16 @@ struct WorkspaceCommands: Commands {
             Button("Export Collection as CSV…") { export() }.keyboardShortcut("e")
         }
         CommandGroup(before: .toolbar) {
-            Button("Add Cards") { workspace?.screen = .add }.keyboardShortcut("n")
+            Button("All Cards") { workspace?.screen = .add }.keyboardShortcut("n")
             Button("Collection") { workspace?.screen = .collection }.keyboardShortcut("b")
             Button("Card Details") { workspace?.showSelectedDetails() }.keyboardShortcut("i")
+            Divider()
+            Button("Bigger Cards") { workspace?.session.zoom(by: CardSize.step) }
+                .keyboardShortcut("+")
+            Button("Smaller Cards") { workspace?.session.zoom(by: -CardSize.step) }
+                .keyboardShortcut("-")
+            Button("Usual Card Size") { workspace?.session.cardWidth = CardSize.usual }
+                .keyboardShortcut("0")
             Divider()
             Button("Update Prices and Cards") { Task { await app.updateCatalogue() } }
                 .keyboardShortcut("u")

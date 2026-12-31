@@ -28,6 +28,8 @@ Each update also adds that day's prices, for every card, to `prices.sqlite` in t
 
 Only changes are saved, and nothing is deleted. Expect it to grow by about 200 MB for a year of daily updates. The format is described in `Sources/CatalogueKit/PriceHistory.swift`.
 
+Card details show this as a chart, one finish at a time, with a dashed line for what you paid. Days that weren't recorded are left as gaps, so a daily update gives the best chart. It needs at least two recorded days.
+
 ## Your collection
 
 Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Before a new version changes how the collection is stored, it also saves a `before-upgrade` copy there, which it never deletes. Earlier versions can't open an upgraded collection. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
@@ -42,19 +44,19 @@ American conditions become the nearest one on Cardmarket's scale: Lightly Played
 
 ## Price paid
 
-You can record what you paid for a card, on the add screen or in the collection's side panel. An arrow then shows how that compares with today's price, in the currency you paid in. Copies bought at different prices are separate entries.
+You can record what you paid for a card, on the All Cards screen or in the collection's side panel. An arrow then shows how that compares with today's price, in the currency you paid in. Copies bought at different prices are separate entries.
 
 ## Sets
 
-**Collection > Sets** shows how much of each set you have. It counts every printing, including showcase and borderless versions; **Unique cards only** counts each different card once. Foil and nonfoil copies of a printing count as one.
+**Collection > Sets** shows how much of each set you have. It counts every printing, including showcase and borderless versions; **Unique cards only** counts each different card once. Foil and nonfoil copies of a printing count as one. Every set is listed unless you hide the ones you have no cards from.
 
 Inside a set, **List Missing Cards** shows what they cost and copies them as text for Cardmarket's "Add Deck List" or CardTrader's "Paste Text". Check the result there: neither site can be relied on to match every version.
 
 ## Keyboard
 
-⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows All Cards, where you add them, and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. ⌘+ and ⌘- make cards bigger or smaller, like the slider below them, and ⌘0 puts them back. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
-On the add screen:
+On the All Cards screen:
 
 | Keys | What they do |
 |---|---|

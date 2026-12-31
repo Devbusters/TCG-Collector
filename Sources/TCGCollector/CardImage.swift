@@ -12,9 +12,12 @@ struct CardImage: View {
     @Environment(\.imageStore) private var store
     @State private var image: NSImage?
 
+    @State private var shown: Request?
+
     private struct Request: Equatable {
         var id: String
         var face: Int
+        var isLarge: Bool
     }
 
     var body: some View {
@@ -33,15 +36,22 @@ struct CardImage: View {
         }
         .aspectRatio(488 / 680, contentMode: .fit)
         .accessibilityHidden(true) // the text beside it says the same
-        .task(id: Request(id: printing.id, face: face)) {
-            image = nil
+        .task(id: Request(id: printing.id, face: face, isLarge: isLarge)) {
+            let request = Request(id: printing.id, face: face, isLarge: isLarge)
+            // Resizing keeps the image that's there until a sharper one has loaded.
+            let isSameImage = shown?.id == request.id && shown?.face == request.face && image != nil
+            if isSameImage, shown?.isLarge == true || !isLarge { return }
+            if !isSameImage { image = nil }
             guard printing.images.indices.contains(face) else { return }
             let addresses = printing.images[face]
-            for address in isLarge ? [addresses.grid, addresses.display] : [addresses.grid] {
+            for address in isLarge ? (isSameImage ? [] : [addresses.grid]) + [addresses.display] : [addresses.grid] {
                 let loaded = await store?.image(at: address)
                 if Task.isCancelled { return }
                 // Offline, the small image stays if the large one was never downloaded.
-                if let loaded { image = loaded }
+                if let loaded {
+                    image = loaded
+                    shown = Request(id: request.id, face: request.face, isLarge: address == addresses.display)
+                }
             }
         }
     }

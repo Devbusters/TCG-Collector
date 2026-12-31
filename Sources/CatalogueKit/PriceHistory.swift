@@ -134,6 +134,15 @@ public struct PriceHistory: Sendable {
         }
     }
 
+    /// The days prices were recorded on, oldest first. Prices on other days aren't known.
+    public func recordedDays() async throws -> [Date] {
+        try await database.read { db in
+            try Int.fetchAll(
+                db, sql: "SELECT day FROM recorded_day WHERE source = ? ORDER BY day",
+                arguments: [CatalogueImporter.source]).map(Self.date)
+        }
+    }
+
     /// Nil until something is recorded.
     public func summary() async throws -> Summary? {
         try await database.read { db in

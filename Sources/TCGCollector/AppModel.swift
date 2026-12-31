@@ -165,6 +165,7 @@ final class AppModel {
             do {
                 let history = try history ?? PriceHistory(folder: folder)
                 self.history = history
+                workspace?.history = history
                 try await history.record(catalogue)
                 historyProblem = nil
             } catch {

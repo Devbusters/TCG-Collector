@@ -7,7 +7,7 @@ import Observation
 @MainActor @Observable
 final class Workspace {
     enum Screen: String, CaseIterable, Identifiable {
-        case add = "Add Cards"
+        case add = "All Cards"
         case collection = "Collection"
         var id: Self { self }
     }
@@ -24,6 +24,8 @@ final class Workspace {
     /// The file being imported, if any.
     var importing: ImportModel?
     private(set) var catalogue: Catalogue
+    /// Nil until prices are being recorded.
+    var history: PriceHistory?
 
     init(
         catalogue: Catalogue, store: CollectionStore, sets: [CardSet],
@@ -48,7 +50,8 @@ final class Workspace {
 
     func showDetails(of printing: Printing) {
         collection.commitDrafts()
-        detail = CardDetailModel(printing: printing, catalogue: catalogue, session: session)
+        detail = CardDetailModel(
+            printing: printing, catalogue: catalogue, history: history, session: session)
     }
 
     /// Opens the details of the selected card on either screen.

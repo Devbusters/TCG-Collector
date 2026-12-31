@@ -41,8 +41,10 @@ final class SetsModel {
 
     var searchText = ""
     var sort = Sort.newest
-    /// Whether to list sets with no cards in the collection too.
-    var showsEmptySets = false
+    /// Leaves out sets with no cards in the collection.
+    var hidesEmptySets: Bool {
+        didSet { settings.set(hidesEmptySets, forKey: "hidesEmptySets") }
+    }
     /// Counts each different card once, rather than every printing of it.
     var countsUniqueCards: Bool {
         didSet { settings.set(countsUniqueCards, forKey: "countsUniqueCards") }
@@ -68,6 +70,7 @@ final class SetsModel {
         self.session = session
         self.settings = settings
         countsUniqueCards = settings.bool(forKey: "countsUniqueCards")
+        hidesEmptySets = settings.bool(forKey: "hidesEmptySets")
     }
 
     func use(_ new: Catalogue) { catalogue = new }
@@ -109,7 +112,7 @@ final class SetsModel {
     var visibleSets: [SetProgress] {
         let text = searchText.trimmingCharacters(in: .whitespaces)
         let found = progress.filter {
-            (showsEmptySets || $0.ownedPrintings > 0)
+            (!hidesEmptySets || $0.ownedPrintings > 0)
                 && (text.isEmpty || $0.set.name.localizedStandardContains(text)
                     || $0.set.code.localizedCaseInsensitiveContains(text))
         }

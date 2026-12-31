@@ -23,6 +23,7 @@ import Testing
         ])
         #expect(try await history.summary() == .init(days: 6, first: date(1), last: date(9)))
         #expect(try await history.series(ofPrinting: "gone").isEmpty)
+        #expect(try await history.recordedDays() == [1, 2, 5, 6, 7, 9].map(date))
     }
 
     @Test func recordsEachDayOnceAndNeverGoesBack() async throws {

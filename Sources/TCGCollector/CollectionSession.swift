@@ -18,6 +18,15 @@ final class CollectionSession {
     /// What prices are shown in.
     var currency: Currency { didSet { settings.set(currency.rawValue, forKey: "currency") } }
 
+    /// How wide cards are in every grid, at least.
+    var cardWidth: Double {
+        didSet { settings.set(String(cardWidth), forKey: "cardWidth") }
+    }
+
+    func zoom(by points: Double) {
+        cardWidth = min(max(cardWidth + points, CardSize.range.lowerBound), CardSize.range.upperBound)
+    }
+
     private let store: CollectionStore
     private let settings: UserDefaults
     private var backup: Task<Void, Never>?
@@ -26,6 +35,8 @@ final class CollectionSession {
         self.store = store
         self.settings = settings
         currency = settings.string(forKey: "currency").flatMap(Currency.init) ?? .euro
+        let width = settings.string(forKey: "cardWidth").flatMap(Double.init) ?? CardSize.usual
+        cardWidth = CardSize.range.contains(width) ? width : CardSize.usual
         owned = try store.quantities(game: game.id, source: source)
     }
 
@@ -40,6 +51,10 @@ final class CollectionSession {
     func csv() throws -> String { CollectionCSV.text(try store.entries(), game: game) }
 
     func entries() throws -> [CollectionEntry] { try store.entries() }
+
+    func entries(ofPrinting id: String) throws -> [CollectionEntry] {
+        try store.entries(game: game.id, source: source, sourceID: id)
+    }
 
     func save<Result>(_ change: (CollectionStore) throws -> Result) throws -> Result {
         let result = try change(store)

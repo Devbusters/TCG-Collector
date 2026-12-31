@@ -142,6 +142,15 @@ public struct CollectionStore: Sendable {
         }
     }
 
+    /// The entries for one printing.
+    public func entries(game: String, source: String, sourceID: String) throws -> [CollectionEntry] {
+        try database.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT * FROM entry WHERE game = ? AND source = ? AND source_id = ? ORDER BY id
+                """, arguments: [game, source, sourceID]).map(Self.entry)
+        }
+    }
+
     /// Changes entries together: either all of them are saved or none.
     ///
     /// An entry that becomes identical to another joins it. One left without copies is deleted.
