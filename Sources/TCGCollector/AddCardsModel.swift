@@ -33,6 +33,10 @@ final class AddCardsModel {
     var text = "" { didSet { if text != oldValue { search() } } }
     private(set) var results: [Printing] = []
     private(set) var selection: Int?
+    /// Parts of the search that weren't understood.
+    private(set) var problems: [String] = []
+    /// How many cards the filters found, which can be more than `results` lists.
+    private(set) var total: Int?
     /// Goes up whenever `results` is replaced, so the list can return to the top.
     private(set) var resultsVersion = 0
     /// Copies owned of each printing, by its ID.
@@ -83,7 +87,8 @@ final class AddCardsModel {
         defaults = CopyDetails(
             finish: saved("finish", game.finishes, "nonfoil"),
             condition: saved("condition", game.conditions, "NM"),
-            language: saved("language", game.languages, "en"))
+            language: saved("language", game.languages, "en"),
+            place: settings.string(forKey: "place") ?? "")
         lockedSet = sets.first { $0.code == settings.string(forKey: "lockedSet") }
         search()
     }
@@ -105,6 +110,7 @@ final class AddCardsModel {
         settings.set(defaults.finish, forKey: "finish")
         settings.set(defaults.condition, forKey: "condition")
         settings.set(defaults.language, forKey: "language")
+        settings.set(defaults.place, forKey: "place")
     }
 
     // MARK: - Searching
@@ -122,7 +128,7 @@ final class AddCardsModel {
         }
         searching = Task {
             do {
-                let found = try await catalogue.search(query.text, inSet: query.setCode)
+                let found = try await find(query)
                 guard !Task.isCancelled, query == self.query else { return }
                 if query.text.isEmpty { untyped = (query, found) }
                 show(found, for: query)
@@ -133,8 +139,14 @@ final class AddCardsModel {
         }
     }
 
+    private func find(_ query: Query) async throws -> SearchResults {
+        try await catalogue.find(query.text, inSet: query.setCode, owned: Array(session.owned.keys))
+    }
+
     private func show(_ found: SearchResults, for query: Query) {
         results = found.printings
+        problems = found.problems
+        total = found.total
         // Nothing typed, or a number that doesn't exist, selects nothing. Return then adds nothing.
         selection = found.firstIsMatch ? 0 : nil
         shown = query
@@ -217,7 +229,7 @@ final class AddCardsModel {
                 return
             }
             do {
-                let found = try await catalogue.search(query.text, inSet: query.setCode)
+                let found = try await find(query)
                 if found.firstIsMatch, let printing = found.printings.first {
                     add(printing, defaults)
                 } else {
@@ -335,7 +347,7 @@ final class AddCardsModel {
 
     func describe(_ details: CopyDetails) -> String {
         ([game.name(ofCondition: details.condition), game.name(ofLanguage: details.language),
-          game.name(ofFinish: details.finish)] + [paid(details)].compactMap { $0 })
+          game.name(ofFinish: details.finish)] + [paid(details), details.place.isEmpty ? nil : details.place].compactMap { $0 })
             .joined(separator: ", ")
     }
 

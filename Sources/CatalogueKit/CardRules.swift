@@ -13,6 +13,8 @@ public struct CardFace: Codable, Sendable, Equatable {
     public var toughness: String?
     public var loyalty: String?
     public var defense: String?
+    /// Only when the sides have their own, as on cards that transform.
+    public var colors: [String]?
 }
 
 /// An official explanation of how a card works.

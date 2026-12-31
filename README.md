@@ -1,6 +1,6 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. Search every printed card, with its rules text and rulings, even offline. Add the ones you own to your collection, then search, sort, filter, edit, import and export it, and see what it's worth.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. Search every printed card, with its rules text and rulings, even offline. Add the ones you own to your collection, then search, sort, filter, edit, import and export it, and see what it's worth. Build decks and see which cards you're missing.
 
 ## Build
 
@@ -24,6 +24,16 @@ Prices are Scryfall's daily estimates, saved with the catalogue. They come from 
 
 ⌘U gets the latest cards and prices. The app offers an update when they're over a week old, and Settings can turn on a daily one. Your collection isn't touched.
 
+## Search
+
+On All Cards and in the collection, type words to search as before, or filters in the style of [Scryfall's syntax](https://scryfall.com/docs/syntax), such as `t:goblin c:r (eur<1 or is:foil) -o:haste`. The **?** beside the search lists them. Anything the app doesn't know is pointed out and left out of the search.
+
+- All Cards lists one printing of each card. Add `unique:prints` for all of them, or lock a set. `is:owned` finds cards you have.
+- In the collection, filters look at your own copies, so `is:foil` means your copy is foil. It also has `place:`, `lang:`, `cond:`, `qty`, `paid` and `note:`.
+- `eur` and `usd` use the nonfoil price of a printing if it has one, or else the foil or etched one.
+
+Results are close to Scryfall's but can differ by a few cards, and Scryfall has more filters. The code is in `Sources/CatalogueKit/Search*.swift`.
+
 ## Card details
 
 ⌘I or a double-click opens a card. It shows the current official rules text, which can differ from what's printed, with the formats it's legal in, its rulings, prices and every printing. The symbols are the app's own drawings.
@@ -46,11 +56,25 @@ Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite
 
 If there are already cards in the app, it asks whether to keep or replace them. It first saves a `before-import` copy in `Backups`, which it never deletes. ⌘Z undoes the whole import until you quit.
 
-American conditions become the nearest one on Cardmarket's scale: Lightly Played is Excellent, Moderately Played is Good, Heavily Played is Played and Damaged is Poor. ManaBox binders aren't kept. A ManaBox `.backup` file can't be read, so export a CSV instead.
+American conditions become the nearest one on Cardmarket's scale: Lightly Played is Excellent, Moderately Played is Good, Heavily Played is Played and Damaged is Poor. The binder or box, such as ManaBox's `Binder Name`, becomes the card's place. A ManaBox `.backup` file can't be read, so export a CSV instead.
 
 ## Price paid
 
 You can record what you paid for a card, on the All Cards screen or in the collection's side panel. An arrow then shows how that compares with today's price, in the currency you paid in. Copies bought at different prices are separate entries.
+
+## Places
+
+A card can have a place, such as a binder or a box. Choose it for new cards on All Cards, or change it for one or many cards in the collection's side panel, where **New Place…** makes one. The collection can be filtered by place, and the pencil beside that filter renames it. Copies in different places are separate entries. A place exists as long as it has cards.
+
+## Decks
+
+**New Deck…** starts empty, or from a pasted list or text file. It reads the formats of MTG Arena, Moxfield, ManaBox and most deck sites, and lists every line it can't find a card for.
+
+Each card shows how many copies you have, in any printing, and where they are. The main deck gets your copies before the sideboard, and the maybeboard isn't counted. **Leave out cards in other decks** doesn't count copies that your other decks need. **List Missing Cards** gives the rest to a shop, as for sets, using the cheapest printing for the price.
+
+Choosing a format points out cards that aren't legal in it, or have too many copies. It doesn't check the deck's size or a commander's colours.
+
+Decks are saved with your collection and are in its backups, but not in its CSV export.
 
 ## Sets
 
@@ -60,7 +84,7 @@ Inside a set, **List Missing Cards** shows what they cost and copies them as tex
 
 ## Keyboard
 
-⌘N shows All Cards, where you add them, and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. ⌘+ and ⌘- make cards bigger or smaller, like the slider below them, and ⌘0 puts them back. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows All Cards, where you add them, ⌘B the collection and ⇧⌘D the decks. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. ⌘+ and ⌘- make cards bigger or smaller, like the slider below them, and ⌘0 puts them back. In the collection, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
 On the All Cards screen:
 

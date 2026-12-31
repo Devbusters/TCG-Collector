@@ -83,7 +83,8 @@ struct ScryfallCard: Decodable {
         return distinctFaces.map {
             CardFace(
                 name: $0.name, manaCost: $0.manaCost, type: $0.typeLine, text: $0.oracleText,
-                power: $0.power, toughness: $0.toughness, loyalty: $0.loyalty, defense: $0.defense)
+                power: $0.power, toughness: $0.toughness, loyalty: $0.loyalty, defense: $0.defense,
+                colors: colors == nil ? $0.colors : nil)
         }
     }
 

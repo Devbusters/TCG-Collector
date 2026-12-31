@@ -4,7 +4,7 @@ import Foundation
 public enum CollectionCSV {
     static let header = [
         "Quantity", "Name", "Set Code", "Set Name", "Collector Number", "Finish", "Condition",
-        "Language", "Purchase Price", "Purchase Price Currency", "Date Added", "Notes", "Game", "Source", "Source ID",
+        "Language", "Purchase Price", "Purchase Price Currency", "Date Added", "Notes", "Location", "Game", "Source", "Source ID",
     ]
 
     public static func text(_ entries: [CollectionEntry], game: Game) -> String {
@@ -15,7 +15,7 @@ public enum CollectionCSV {
                 game.name(ofCondition: entry.details.condition),
                 game.name(ofLanguage: entry.details.language),
                 entry.details.paid.map { amount($0.cents) } ?? "", entry.details.paid?.currency ?? "",
-                entry.addedAt.formatted(.iso8601), entry.notes,
+                entry.addedAt.formatted(.iso8601), entry.notes, entry.details.place,
                 entry.card.game, entry.card.source, entry.card.sourceID,
             ]
         }

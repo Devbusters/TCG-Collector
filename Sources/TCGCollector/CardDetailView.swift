@@ -158,9 +158,10 @@ struct CardDetailView: View {
     }
 
     private func paid(_ entry: CollectionEntry) -> String {
+        let place = entry.details.place.isEmpty ? "" : ", in \(entry.details.place)"
         guard let paid = entry.details.paid, let currency = Currency(rawValue: paid.currency)
-        else { return "" }
-        return ", paid \(currency.format(paid.cents) as String)"
+        else { return place }
+        return ", paid \(currency.format(paid.cents) as String)\(place)"
     }
 
     private var printings: some View {

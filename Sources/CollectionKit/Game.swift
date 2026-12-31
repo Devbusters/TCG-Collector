@@ -9,10 +9,14 @@ public struct Game: Sendable, Equatable {
     public var conditions: [Option]
     public var languages: [Option]
     public var finishes: [Option]
+    /// Ways to play that decks are built for.
+    public var formats: [Option]
 
     public func name(ofCondition id: String) -> String { Self.name(id, in: conditions) }
     public func name(ofLanguage id: String) -> String { Self.name(id, in: languages) }
     public func name(ofFinish id: String) -> String { Self.name(id, in: finishes) }
+
+    public func name(ofFormat id: String) -> String { Self.name(id, in: formats) }
 
     private static func name(_ id: String, in options: [Option]) -> String {
         options.first { $0.id == id }?.name ?? id
@@ -48,6 +52,22 @@ public struct Game: Sendable, Equatable {
             Option(id: "nonfoil", name: "Nonfoil"),
             Option(id: "foil", name: "Foil"),
             Option(id: "etched", name: "Etched"),
+        ],
+        // Scryfall's names.
+        formats: [
+            Option(id: "commander", name: "Commander"),
+            Option(id: "standard", name: "Standard"),
+            Option(id: "pioneer", name: "Pioneer"),
+            Option(id: "modern", name: "Modern"),
+            Option(id: "legacy", name: "Legacy"),
+            Option(id: "vintage", name: "Vintage"),
+            Option(id: "pauper", name: "Pauper"),
+            Option(id: "premodern", name: "Premodern"),
+            Option(id: "paupercommander", name: "Pauper Commander"),
+            Option(id: "duel", name: "Duel Commander"),
+            Option(id: "oathbreaker", name: "Oathbreaker"),
+            Option(id: "brawl", name: "Brawl"),
+            Option(id: "historic", name: "Historic"),
         ]
     )
 }

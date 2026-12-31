@@ -45,14 +45,17 @@ struct CollectionInspector: View {
             picker("Condition", items, \.condition, model.game.conditions) { model.setCondition($0, copies: copies) }
             picker("Language", items, \.language, model.game.languages) { model.setLanguage($0, copies: copies) }
             picker("Finish", items, \.finish, finishes(items)) { model.setFinish($0, copies: copies) }
+            PlacePicker(places: model.session.places, selection: place(items)) {
+                model.setPlace($0, copies: copies)
+            }
             paidField
             if items.count == 1 {
                 Stepper("Quantity: \(items[0].quantity)", value: Binding {
                     items[0].quantity
                 } set: { model.setQuantity($0) }, in: 1...9999)
-                TextField("Notes", text: Binding {
+                ClearableField("Notes", text: Binding {
                     model.notes(for: items[0])
-                } set: { model.draftNotes($0, for: items[0]) }, axis: .vertical)
+                } set: { model.draftNotes($0, for: items[0]) }, axis: .vertical, onClear: { model.commitDrafts() })
                     .lineLimit(2...6)
                     .onSubmit { model.commitDrafts() }
             }
@@ -68,15 +71,19 @@ struct CollectionInspector: View {
     private var paidField: some View {
         HStack {
             Text("Paid for each")
-            TextField(model.paidIsMixed ? "Different prices" : "Not set", text: Binding {
+            ClearableField(model.paidIsMixed ? "Different prices" : "Not set", text: Binding {
                 model.paidText
-            } set: { model.draftPaid($0, copies: copies) })
-                .textFieldStyle(.roundedBorder)
+            } set: { model.draftPaid($0, copies: copies) }, onClear: { model.commitDrafts() })
                 .onSubmit { model.commitDrafts() }
                 .accessibilityLabel("Price paid for each copy")
             Text(model.paidCurrency.symbol)
         }
         .help("Press Return to save, or empty it to remove the price. To change the currency, remove the price, choose € or $ at the top of the window, then type it again.")
+    }
+
+    private func place(_ items: [CollectionItem]) -> String? {
+        let places = Set(items.map(\.place))
+        return places.count == 1 ? places.first : nil
     }
 
     private var copies: Int? { changesOneCopy ? 1 : nil }

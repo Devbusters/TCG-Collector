@@ -22,8 +22,7 @@ struct SetsView: View {
     private var list: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Find a set by name or code", text: $model.searchText)
-                    .textFieldStyle(.roundedBorder)
+                ClearableField("Find a set by name or code", text: $model.searchText)
                 Picker("Sort by", selection: $model.sort) {
                     ForEach(SetsModel.Sort.allCases) { Text($0.rawValue).tag($0) }
                 }

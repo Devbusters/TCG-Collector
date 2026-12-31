@@ -182,8 +182,8 @@ final class SetsModel {
     func openShoppingList() {
         guard let openSet, !missing.isEmpty else { return }
         shoppingList = ShoppingListModel(
-            set: openSet, printings: missing, catalogue: catalogue, session: session,
-            settings: settings)
+            subject: openSet.name, wanted: missing.map { .init(printingID: $0.id) },
+            catalogue: catalogue, session: session, settings: settings)
     }
 
     var selectedPrinting: Printing? { cards.first { $0.id == selection } }

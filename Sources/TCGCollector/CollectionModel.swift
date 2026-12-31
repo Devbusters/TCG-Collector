@@ -61,6 +61,11 @@ final class CollectionModel {
     /// Sets with cards in the collection, by name.
     private(set) var ownedSets: [(code: String, name: String)] = []
     private(set) var hasLoaded = false
+    /// Parts of the search that weren't understood.
+    private(set) var searchProblems: [String] = []
+    private(set) var isPreparingSearch = false
+    /// Tells the other screens about a new name for a place.
+    var onRename: (_ old: String, _ new: String) -> Void = { _, _ in }
 
     // MARK: Editing
 
@@ -74,6 +79,9 @@ final class CollectionModel {
     private var paidDraft: (ids: Set<Int64>, copies: Int?, currency: Currency, text: String)?
     /// All the items, in the chosen order.
     private var sorted: [CollectionItem] = []
+    /// For searching with filters. Nil until one is first used.
+    private var index: SearchIndex?
+    private var preparing: Task<Void, Never>?
     private var knownCards: [String: CataloguedCard] = [:]
     private var loadedRevision: Int?
     private var loadedCurrency: Currency?
@@ -112,6 +120,7 @@ final class CollectionModel {
         let ids = Set(try session.entries().map(\.card.sourceID))
         let found = try await new.cards(withIDs: Array(ids))
         catalogue = new
+        index = nil
         knownCards = found
         loadedRevision = nil
         if hasLoaded { await refresh() }
@@ -138,6 +147,9 @@ final class CollectionModel {
         if let code = filters.setCode, !ownedSets.contains(where: { $0.code == code }) {
             filters.setCode = nil
         }
+        if let place = filters.place, !place.isEmpty, !session.places.contains(place) {
+            filters.place = nil
+        }
         sort()
         arrange()
     }
@@ -156,16 +168,53 @@ final class CollectionModel {
     }
 
     private func arrange() {
-        let words = CollectionItem.searchWords(searchText)
-        visible = sorted.filter { filters.matches($0) && $0.matches(words) }
+        let query = SearchQuery(searchText)
+        searchProblems = []
+        isPreparingSearch = false
+        if query.isPlain {
+            let words = CollectionItem.searchWords(searchText)
+            visible = sorted.filter { filters.matches($0) && $0.matches(words) }
+        } else if let index {
+            let filter = SearchFilter(query, index: index, inCollection: true)
+            searchProblems = filter.problems
+            visible = sorted.filter {
+                filters.matches($0) && (filter.isEmpty
+                    || filter.matches(printing: $0.entry.card.sourceID, copy: $0.searchCopy))
+            }
+        } else {
+            // The first search with filters waits a moment for the card data to be read.
+            isPreparingSearch = true
+            visible = sorted.filter(filters.matches)
+            prepareIndex()
+        }
         visibleTotals = Totals(visible, currency: session.currency)
         // Editing something that can't be seen would be a nasty surprise.
         let shown = Set(visible.map(\.id))
         if !selection.isSubset(of: shown) { selection.formIntersection(shown) }
     }
 
+    private func prepareIndex() {
+        guard preparing == nil else { return }
+        let catalogue = catalogue
+        preparing = Task {
+            do {
+                let new = try await catalogue.searchIndex()
+                preparing = nil
+                // A newer catalogue may have come in the meantime. It gets its own.
+                if catalogue.info == self.catalogue.info { index = new }
+                arrange()
+            } catch {
+                preparing = nil
+                message = .init(text: error.localizedDescription, isProblem: true)
+            }
+        }
+    }
+
+    /// Waits for a search with filters to be ready.
+    func finishPreparing() async { while let preparing { await preparing.value } }
+
     var isFiltered: Bool {
-        filters != CollectionFilters() || !CollectionItem.searchWords(searchText).isEmpty
+        filters != CollectionFilters() || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     func showAll() {
@@ -205,6 +254,23 @@ final class CollectionModel {
 
     func setLanguage(_ language: String, copies: Int? = nil) {
         edit("Language Change", copies: copies) { entry, _ in entry.details.language = language }
+    }
+
+    func setPlace(_ place: String, copies: Int? = nil) {
+        edit("Place Change", copies: copies) { entry, _ in entry.details.place = place }
+    }
+
+    /// Moves every card in a place to one with another name. If there is one already, they join.
+    func renamePlace(_ old: String, to new: String) {
+        commitDrafts()
+        guard new != old else { return }
+        let wasFiltered = filters.place == old
+        apply("Place Rename", to: items.filter { $0.entry.details.place == old }) { entry, _ in
+            entry.details.place = new
+        }
+        guard message?.isProblem != true else { return }
+        if wasFiltered { filters.place = new }
+        onRename(old, new)
     }
 
     /// Leaves out cards that don't come in this finish, and says how many.

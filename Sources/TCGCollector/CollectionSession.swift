@@ -15,6 +15,8 @@ final class CollectionSession {
     /// Goes up with every change, so screens know to refresh.
     private(set) var revision = 0
     private(set) var backupProblem: String?
+    /// Binders and boxes with cards in them, by name.
+    private(set) var places: [String] = []
     /// What prices are shown in.
     var currency: Currency { didSet { settings.set(currency.rawValue, forKey: "currency") } }
 
@@ -44,6 +46,7 @@ final class CollectionSession {
         let width = settings.string(forKey: "cardWidth").flatMap(Double.init) ?? CardSize.usual
         cardWidth = CardSize.range.contains(width) ? width : CardSize.usual
         owned = try store.quantities(game: game.id, source: source)
+        places = try store.places()
     }
 
     var latestBackup: Date? { store.latestBackup }
@@ -67,8 +70,25 @@ final class CollectionSession {
         revision += 1
         scheduleBackup()
         owned = try store.quantities(game: game.id, source: source)
+        places = try store.places()
         return result
     }
+
+    // MARK: - Decks
+
+    func decks() throws -> [Deck] { try store.decks(game: game.id, source: source) }
+
+    func save(_ deck: Deck) throws -> Deck {
+        defer { scheduleBackup() }
+        return try store.save(deck, game: game.id, source: source)
+    }
+
+    func deleteDeck(_ id: Int64) throws {
+        try store.deleteDeck(id)
+        scheduleBackup()
+    }
+
+    // MARK: - Backups
 
     /// Adds many cards without holding up the window, after making a backup of its own.
     func add(_ copies: [NewCopies], replacing: Bool) async throws -> CollectionEdit {

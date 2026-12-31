@@ -10,7 +10,15 @@ struct AddCardsView: View {
         HSplitView {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
-                    SearchField(text: $model.text, prompt: prompt, onKey: handle)
+                    HStack {
+                        SearchField(text: $model.text, prompt: prompt, onKey: handle)
+                            .overlay(alignment: .trailing) {
+                                if !model.text.isEmpty {
+                                    ClearButton { model.text = "" }.imageScale(.large).padding(.trailing, 8)
+                                }
+                            }
+                        SearchHelpButton()
+                    }
                     DefaultsBar(model: model)
                     status
                 }
@@ -19,7 +27,7 @@ struct AddCardsView: View {
                 ResultsGrid(model: model, showDetails: showDetails)
                 Divider()
                 HStack {
-                    Text("\(model.catalogue.info.printingCount) printings. Card data from Scryfall, \(model.catalogue.info.sourceDate.dayText).")
+                    Text("\(count). Card data from Scryfall, \(model.catalogue.info.sourceDate.dayText).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -33,13 +41,22 @@ struct AddCardsView: View {
         }
     }
 
+    /// How many cards the search found, or how many there are.
+    private var count: String {
+        guard let total = model.total else { return "\(model.catalogue.info.printingCount) printings" }
+        let found = "\(total.formatted()) \(total == 1 ? "result" : "results")"
+        return total > model.results.count
+            ? "Showing the first \(model.results.count.formatted()) of \(found)" : found
+    }
+
     private var prompt: String {
         if let set = model.lockedSet { "Number or name in \(set.name)" }
-        else { "Card name, or set and number (lea 161)" }
+        else { "Card name, set and number (lea 161), or filters (t:elf c:g)" }
     }
 
     @ViewBuilder private var status: some View {
-        let message = model.message
+        let message = model.showsCurrentResults && !model.problems.isEmpty
+            ? .init(text: model.problems.joined(separator: " "), isProblem: true) : model.message
         Label(message?.text ?? "Type a name or number, or pick a card with the arrow keys, then press Return to add it.",
               systemImage: message.map { $0.isProblem ? "exclamationmark.triangle.fill" : "checkmark.circle.fill" } ?? "return")
             .foregroundStyle(message == nil ? AnyShapeStyle(.secondary)
@@ -81,6 +98,11 @@ private struct DefaultsBar: View {
             }
             DetailPickers(game: model.game, finishes: model.game.finishes.map(\.id),
                           details: $model.defaults)
+            PlacePicker(places: model.session.places, selection: model.defaults.place) {
+                model.defaults.place = $0
+            }
+            .labelsHidden()
+            .help("The binder or box new cards go in")
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -116,7 +138,6 @@ private struct SetPicker: View {
     var model: AddCardsModel
     @Binding var isPresented: Bool
     @State private var filter = ""
-    @FocusState private var isFiltering: Bool
 
     private var sets: [CardSet] {
         filter.isEmpty ? model.sets : model.sets.filter {
@@ -127,8 +148,7 @@ private struct SetPicker: View {
 
     var body: some View {
         VStack {
-            TextField("Set name or code", text: $filter)
-                .focused($isFiltering)
+            ClearableField("Set name or code", text: $filter, startsFocused: true)
                 .onSubmit { if let first = sets.first { choose(first) } }
             List {
                 if filter.isEmpty {
@@ -149,7 +169,6 @@ private struct SetPicker: View {
         }
         .padding()
         .frame(width: 360, height: 400)
-        .onAppear { isFiltering = true }
     }
 
     private func choose(_ set: CardSet?) {
@@ -275,6 +294,11 @@ private struct RecentRow: View {
     @Bindable var model: AddCardsModel
     var addition: Addition
 
+    private var places: [String] {
+        let chosen = model.defaults.place
+        return model.session.places + (chosen.isEmpty || model.session.places.contains(chosen) ? [] : [chosen])
+    }
+
     var body: some View {
         HStack(alignment: .top) {
             CardImage(printing: addition.printing).frame(width: 44)
@@ -301,6 +325,15 @@ private struct RecentRow: View {
                 DetailPickers(game: model.game, finishes: addition.printing.finishes,
                               details: Binding { addition.details } set: { model.change(addition, to: $0) })
                     .pickerStyle(.menu)
+                Picker("Place", selection: Binding { addition.details.place } set: { place in
+                    var details = addition.details
+                    details.place = place
+                    model.change(addition, to: details)
+                }) {
+                    Text("No place").tag("")
+                    ForEach(places, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
                 Divider()
                 Button("Remove This Card", role: .destructive) { model.undo(addition) }
             } label: {
@@ -321,16 +354,12 @@ private struct PaidPopover: View {
     var addition: Addition
     @State private var text = ""
     @State private var isUnclear = false
-    @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading) {
             Text("Price paid for \(addition.printing.name)")
             HStack {
-                TextField("Not set", text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isFocused)
-                    .onSubmit(save)
+                ClearableField("Not set", text: $text, startsFocused: true).onSubmit(save)
                 Text(model.session.currency.symbol)
                 Button("Save", action: save)
             }
@@ -342,7 +371,6 @@ private struct PaidPopover: View {
             if let paid = addition.details.paid, paid.currency == model.session.currency.rawValue {
                 text = Currency.typed(paid.cents)
             }
-            isFocused = true
         }
     }
 

@@ -19,13 +19,15 @@ struct CollectionItem: Identifiable, Equatable {
     var price: Int?
     /// How that compares with the price paid, if both are known.
     var change: PriceChange?
-    fileprivate var searchable: String
+    /// Everything a typed word is looked for in.
+    fileprivate var searchable: SearchText
 
     var id: Int64 { entry.id }
     var quantity: Int { entry.quantity }
     var addedAt: Date { entry.addedAt }
     /// Puts cards without a price below the cheapest.
     var priceRank: Int { price ?? -1 }
+    var place: String { entry.details.place }
     var paidRank: Int { entry.details.paid?.cents ?? -1 }
     var changeRank: Int { change?.cents ?? .min }
 
@@ -45,24 +47,28 @@ struct CollectionItem: Identifiable, Equatable {
         rarityRank = Self.rarities.firstIndex(of: card?.printing.rarity ?? "") ?? .max
         price = card?.price(finish: entry.details.finish, currency: currency.rawValue)
         change = PriceChange(paid: entry.details.paid, card: card, finish: entry.details.finish)
-        searchable = Self.plain([
+        searchable = SearchText([
             entry.card.name, entry.card.setName, entry.card.setCode,
-            entry.card.collectorNumber, card?.facts.type ?? "", entry.notes,
+            entry.card.collectorNumber, card?.facts.type ?? "", entry.details.place, entry.notes,
         ].joined(separator: " "))
     }
 
-    /// Lowercase, without accents or apostrophes, so "urzas" and "seance" find their cards.
-    private static func plain(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .filter { $0 != "'" && $0 != "’" }
+    static func searchWords(_ text: String) -> [SearchText] {
+        text.split(whereSeparator: \.isWhitespace).map { SearchText(String($0)) }
     }
 
-    static func searchWords(_ text: String) -> [String] {
-        plain(text).split(whereSeparator: \.isWhitespace).map(String.init)
+    func matches(_ words: [SearchText]) -> Bool {
+        words.allSatisfy(searchable.contains)
     }
 
-    func matches(_ words: [String]) -> Bool {
-        words.allSatisfy { searchable.contains($0) }
+    /// For searching with filters.
+    var searchCopy: SearchCopy {
+        let details = entry.details
+        return SearchCopy(
+            finish: details.finish, condition: details.condition, language: details.language,
+            quantity: entry.quantity,
+            paid: details.paid.map { [$0.currency: $0.cents] } ?? [:],
+            place: details.place, notes: entry.notes, words: searchable)
     }
 }
 
@@ -100,6 +106,8 @@ struct CollectionFilters: Equatable {
     var condition: String?
     var language: String?
     var finish: String?
+    /// Empty means cards without a place.
+    var place: String?
 
     func matches(_ item: CollectionItem) -> Bool {
         let details = item.entry.details
@@ -107,6 +115,7 @@ struct CollectionFilters: Equatable {
         if let condition, details.condition != condition { return false }
         if let language, details.language != language { return false }
         if let finish, details.finish != finish { return false }
+        if let place, details.place != place { return false }
         if let rarity, item.card?.printing.rarity != rarity { return false }
         if let color {
             guard let colors = item.card?.facts.colors, color.matches(colors) else { return false }

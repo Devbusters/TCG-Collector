@@ -24,6 +24,8 @@ struct WorkspaceView: View {
                     addCards: { workspace.screen = .add },
                     importCards: { workspace.chooseImport() },
                     showDetails: { workspace.showDetails(of: $0) })
+            case .decks:
+                DecksView(model: workspace.decks) { workspace.showDetails(of: $0) }
             }
             UpdateBar(app: app)
         }

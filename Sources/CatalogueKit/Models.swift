@@ -55,6 +55,10 @@ public struct SearchResults: Sendable, Equatable {
     /// Whether the first printing is what was asked for. False when nothing was typed, or when a
     /// typed number doesn't exist and the printings only have numbers that start with it.
     public var firstIsMatch = false
+    /// How many there are, if filters found more than are listed. Nil without filters.
+    public var total: Int?
+    /// Parts of the search that weren't understood.
+    public var problems: [String] = []
 }
 
 public struct CardSet: Identifiable, Sendable, Equatable {

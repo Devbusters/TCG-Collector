@@ -6,6 +6,7 @@ public struct Catalogue: Sendable {
     public let info: CatalogueInfo
     let file: URL
     let database: DatabaseQueue
+    let indexCache = SearchIndexCache()
 
     /// Returns nil if there's no catalogue at `url`, or one this version can't use.
     init?(url: URL) {
@@ -124,7 +125,7 @@ public struct Catalogue: Sendable {
     }
 
     /// - Parameter tables: where to find the printings. It has one argument.
-    private func cards(from tables: String, argument: String) async throws -> [CataloguedCard] {
+    func cards(from tables: String, argument: String) async throws -> [CataloguedCard] {
         try await database.read { db in
             var prices: [Int64: [Price]] = [:]
             let priceRows = try Row.fetchCursor(db, sql: """
