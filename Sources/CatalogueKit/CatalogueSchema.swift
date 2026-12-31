@@ -2,7 +2,7 @@ import GRDB
 
 enum CatalogueSchema {
     /// Raise this when the tables change. A catalogue with another version is downloaded again.
-    static let version = 2
+    static let version = 3
 
     static func create(in db: Database) throws {
         try db.execute(sql: """
@@ -14,6 +14,7 @@ enum CatalogueSchema {
                 code TEXT NOT NULL COLLATE NOCASE,
                 name TEXT NOT NULL,
                 released_at TEXT NOT NULL,
+                icon TEXT,
                 UNIQUE (game, code)
             );
 

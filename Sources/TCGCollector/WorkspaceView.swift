@@ -26,6 +26,8 @@ struct WorkspaceView: View {
                     showDetails: { workspace.showDetails(of: $0) })
             case .decks:
                 DecksView(model: workspace.decks) { workspace.showDetails(of: $0) }
+            case .finance:
+                FinanceView(model: workspace.finance) { workspace.showDetails(of: $0) }
             }
             UpdateBar(app: app)
         }

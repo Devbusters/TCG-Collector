@@ -34,6 +34,28 @@ import Testing
         #expect(model.missing == 2)
     }
 
+    @Test func choosesAPicture() async throws {
+        let model = try await makeWorkspace([]).decks
+        func picture() async -> String? {
+            await model.refreshPictures()
+            return model.pictures[model.openID ?? 0]?.name
+        }
+        try await create("1 Urza's Tower\n4 Lightning Bolt (LEA) 161\n1 Helix", in: model)
+        #expect(await picture() != nil)
+        let bolt = try #require(row("Lightning Bolt", model))
+        model.setPicture(bolt)
+        #expect(await picture() == "Lightning Bolt")
+        #expect(model.pictures[model.openID!]?.setCode == "lea") // the printing in the deck
+        model.setQuantity(0, of: bolt)
+        #expect(await picture() == "Helix")
+        model.undo()
+        #expect(await picture() == "Lightning Bolt")
+        model.setPicture(nil)
+        #expect(model.open?.pictureCardID == nil)
+        model.move(try #require(row("Urza's Tower", model)), to: .commander)
+        #expect(await picture() == "Urza's Tower")
+    }
+
     @Test func editsAndUndoes() async throws {
         let model = try await makeWorkspace([]).decks
         try await create("1 Helix", in: model)

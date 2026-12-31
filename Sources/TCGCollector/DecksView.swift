@@ -10,7 +10,7 @@ struct DecksView: View {
 
     var body: some View {
         HSplitView {
-            sidebar.frame(minWidth: 190, idealWidth: 220, maxWidth: 260, maxHeight: .infinity)
+            sidebar.frame(minWidth: 210, idealWidth: 250, maxWidth: 320, maxHeight: .infinity)
             Group {
                 if let deck = model.open {
                     OpenDeck(model: model, deck: deck, showDetails: showDetails)
@@ -27,6 +27,7 @@ struct DecksView: View {
             .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: model.source) { await model.refresh() }
+        .task(id: model.pictureSource) { await model.refreshPictures() }
         .sheet(item: $model.creating) { new in
             NewDeckView(model: new) { model.create($0) }
         }
@@ -36,12 +37,15 @@ struct DecksView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             List(model.decks, selection: $model.openID) { deck in
-                VStack(alignment: .leading) {
-                    Text(deck.name).lineLimit(1)
-                    Text(["\(deck.count(.commander, .main)) cards",
-                          deck.format.isEmpty ? nil : model.session.game.name(ofFormat: deck.format)]
-                        .compactMap { $0 }.joined(separator: ", "))
-                        .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    DeckPicture(printing: model.pictures[deck.id])
+                    VStack(alignment: .leading) {
+                        Text(deck.name).lineLimit(1)
+                        Text(["\(deck.count(.commander, .main)) cards",
+                              deck.format.isEmpty ? nil : model.session.game.name(ofFormat: deck.format)]
+                            .compactMap { $0 }.joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 .tag(deck.id)
             }
@@ -288,6 +292,11 @@ private struct DeckRow: View {
                 if let printing = row.shown?.printing { Button("Card Details") { showDetails(printing) } }
                 ForEach(Deck.Board.allCases.filter { $0 != row.card.board }) { board in
                     Button("Move to \(board.title)") { model.move(row, to: board) }
+                }
+                if model.open?.pictureCardID == row.card.cardID {
+                    Button("Choose the Deck's Picture for Me") { model.setPicture(nil) }
+                } else {
+                    Button("Use as the Deck's Picture") { model.setPicture(row) }
                 }
                 Divider()
                 Button("Take Out", role: .destructive) { model.setQuantity(0, of: row) }

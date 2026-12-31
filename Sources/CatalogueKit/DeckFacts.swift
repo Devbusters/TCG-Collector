@@ -32,6 +32,13 @@ public struct DeckFacts: Sendable, Equatable {
     }
 }
 
+/// A card that can picture a deck.
+public struct DeckArt: Sendable, Equatable {
+    public var printing: Printing
+    /// Higher stands out more. Below zero for lands.
+    public var rank: Double
+}
+
 extension Catalogue {
     /// Facts by the source's ID of the card. Cards the catalogue doesn't have are left out.
     public func deckFacts(ofCards ids: [String]) async throws -> [String: DeckFacts] {
@@ -55,6 +62,28 @@ extension Catalogue {
                 printings: printings.sorted {
                     ($1.printing.releasedAt, $0.printing.setCode) < ($0.printing.releasedAt, $1.printing.setCode)
                 })
+        }
+    }
+
+    /// Finds the printing to picture each card with, and how well the card stands for its deck.
+    /// Cards the catalogue doesn't have are left out.
+    public func deckArt(ofCards ids: Set<String>) async throws -> [String: DeckArt] {
+        let index = try await searchIndex()
+        let today = Date.now.formatted(.iso8601.year().month().day())
+        let land = SearchText("land"), creature = SearchText("creature")
+        var chosen: [String: (printing: String, rank: Double)] = [:]
+        for card in index.cards where ids.contains(card.id) {
+            let released = card.printings.first { index.printings[$0].released <= today }
+            guard let number = released ?? card.printings.first else { continue }
+            let printing = index.printings[number]
+            let isLand = card.faces.first.map { $0.type.contains(land) && !$0.type.contains(creature) } ?? false
+            // The rarest card, and of those the one that costs most.
+            chosen[card.id] = (printing.id, isLand ? -1 : Double(printing.rarity) * 100 + card.manaValue)
+        }
+        let printings = try await printings(withIDs: chosen.values.map(\.printing))
+        let byID = Dictionary(printings.map { ($0.id, $0) }) { first, _ in first }
+        return chosen.compactMapValues { art in
+            byID[art.printing].map { DeckArt(printing: $0, rank: art.rank) }
         }
     }
 

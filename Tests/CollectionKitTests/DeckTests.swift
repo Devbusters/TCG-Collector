@@ -44,6 +44,16 @@ import Testing
         #expect(DeckList("1 Borrowing 100,000 Arrows\n1 +2 Mace\n1 _____").lines.map(\.name) == ["Borrowing 100,000 Arrows", "+2 Mace"])
     }
 
+    @Test func savesTheDecksPicture() throws {
+        let store = try CollectionStore(folder: folder)
+        var deck = Deck(name: "Burn", cards: [.init(cardID: "bolt", name: "Bolt", board: .main, quantity: 4)])
+        deck = try store.save(deck, game: "magic", source: "scryfall")
+        #expect(deck.pictureCardID == nil)
+        deck.pictureCardID = "bolt"
+        try store.save(deck, game: "magic", source: "scryfall")
+        #expect(try CollectionStore(folder: folder).decks(game: "magic", source: "scryfall").map(\.pictureCardID) == ["bolt"])
+    }
+
     @Test func savesDecks() throws {
         let store = try CollectionStore(folder: folder)
         var deck = Deck(name: "Burn", format: "modern", cards: [

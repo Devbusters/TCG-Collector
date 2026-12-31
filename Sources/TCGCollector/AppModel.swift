@@ -193,6 +193,7 @@ final class AppModel {
                 historyProblem = "Today's prices weren't added: \(error.localizedDescription)"
             }
             historyVersion += 1
+            workspace?.finance.pricesChanged()
         }
     }
 
@@ -228,6 +229,7 @@ final class AppModel {
             for await progress in updates { filling = .running(progress) }
             let days = try await work.value
             historyVersion += 1
+            workspace.finance.pricesChanged()
             filling = .finished(days == 0 ? "The price history has every day there is."
                 : "Added \(days) \(days == 1 ? "day" : "days") to the price history.")
         } catch {

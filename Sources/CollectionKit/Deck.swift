@@ -35,6 +35,8 @@ public struct Deck: Identifiable, Sendable, Equatable {
     /// As the source names it, like "modern". Empty if it's for none.
     public var format: String
     public var cards: [Card]
+    /// The card whose art stands for the deck. If it's nil, or not in the deck, the app picks one.
+    public var pictureCardID: String?
     public var createdAt: Date
 
     public init(name: String, format: String = "", cards: [Card] = [], createdAt: Date = .now) {
@@ -73,6 +75,7 @@ extension CollectionStore {
             ).map { row in
                 var deck = Deck(name: row["name"], format: row["format"], createdAt: row["created_at"])
                 deck.id = row["id"]
+                deck.pictureCardID = row["picture_card_id"]
                 deck.cards = (cards[deck.id] ?? []).map {
                     Deck.Card(
                         cardID: $0["card_id"], name: $0["card_name"], printingID: $0["printing_id"],
@@ -89,10 +92,13 @@ extension CollectionStore {
     public func save(_ deck: Deck, game: String, source: String) throws -> Deck {
         try database.write { db in
             try db.execute(sql: """
-                INSERT INTO deck (id, game, source, name, format, created_at) VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT (id) DO UPDATE SET name = excluded.name, format = excluded.format
+                INSERT INTO deck (id, game, source, name, format, created_at, picture_card_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET name = excluded.name, format = excluded.format,
+                    picture_card_id = excluded.picture_card_id
                 """, arguments: [
                     deck.id == 0 ? nil : deck.id, game, source, deck.name, deck.format, deck.createdAt,
+                    deck.pictureCardID,
                 ])
             var deck = deck
             if deck.id == 0 { deck.id = db.lastInsertedRowID }
