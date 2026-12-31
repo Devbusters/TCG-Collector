@@ -16,9 +16,9 @@ The icon is drawn by `scripts/make-icon.swift`. After changing it, run `swift sc
 
 Card data comes from [Scryfall](https://scryfall.com/docs/api) and comes with the app, so everything but card images works offline from the first launch. Updates are saved as `catalogue.sqlite` in `~/Library/Application Support/TCG Collector/`, and the app uses whichever is newer. That file can be deleted at any time.
 
-The data isn't in this repository. `build-dmg.sh` gets it from Scryfall and keeps it in `.build/catalogue` for a day. An app started with `swift run` has no data included, so it offers to download it.
+The data isn't in this repository. `build-dmg.sh` gets it from Scryfall and keeps it in `.build/catalogue` for a day, with a table of card IDs from MTGJSON that past prices need. An app started with `swift run` has neither, so it offers to download the cards and can't fill in past prices.
 
-TCG Collector isn't produced or endorsed by Scryfall or Wizards of the Coast.
+TCG Collector isn't produced or endorsed by Scryfall, MTGJSON or Wizards of the Coast. The licences of what the app includes are in `Resources/Licences.txt`.
 
 Prices are Scryfall's daily estimates, saved with the catalogue. They come from Cardmarket and TCGplayer, and don't allow for condition or language.
 
@@ -40,11 +40,15 @@ Results are close to Scryfall's but can differ by a few cards, and Scryfall has 
 
 ## Price history
 
-Each update also adds that day's prices, for every card, to `prices.sqlite` in the same folder. Unlike the catalogue, **it can't be downloaded again**, so keep it. Scryfall only gives today's prices, so days without an update stay missing.
+Each update also adds that day's prices, for every card, to `prices.sqlite` in the same folder. Scryfall only gives today's prices, so days without an update are missing at first.
 
-Only changes are saved, and nothing is deleted. Expect it to grow by about 200 MB for a year of daily updates. The format is described in `Sources/CatalogueKit/PriceHistory.swift`.
+The last 90 days can be filled in from [MTGJSON](https://mtgjson.com), whose prices also come from Cardmarket and TCGplayer. **Add the Last 90 Days** in a card's prices does it for every card, and so does **Add Missing Days** in Settings. After that, or if you never do it, an update also fills in days that are missing. It downloads about 50 MB, and you can keep using the app meanwhile. Prices your Mac recorded itself are never changed, and days MTGJSON lacks stay missing.
 
-Card details show this as a chart, one finish at a time, with a dashed line for what you paid. Days that weren't recorded are left as gaps, so a daily update gives the best chart. It needs at least two recorded days.
+Older days **can't be downloaded again**, so keep the file.
+
+Only changes are saved, and nothing is deleted. The first 90 days take about 80 MB, and a year of daily updates about 200 MB. The format is described in `Sources/CatalogueKit/PriceHistory.swift`.
+
+Card details show this as a chart, one finish at a time, with a dashed line for what you paid. Days without prices are left as gaps. It needs at least two recorded days.
 
 ## Your collection
 

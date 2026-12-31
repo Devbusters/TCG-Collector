@@ -1,8 +1,8 @@
 import Foundation
 import GRDB
 
-/// Every price seen so far, in its own file. Sources only give today's prices, so this can't be
-/// downloaded again. Nothing is ever dropped from it.
+/// Every price seen so far, in its own file. Only the last 90 days can be downloaded again, so
+/// nothing is ever dropped from it.
 ///
 /// Most prices stay the same from one day to the next, so only changes are saved. `recorded_day`
 /// tells an unchanged price from a day that was never recorded.
@@ -27,7 +27,7 @@ public struct PriceHistory: Sendable {
     }
 
     public let file: URL
-    private let database: DatabaseQueue
+    let database: DatabaseQueue
 
     /// Opens the history, creating it if there is none. A file that can't be read is left alone.
     public init(folder: URL) throws {
@@ -121,26 +121,59 @@ public struct PriceHistory: Sendable {
         }
     }
 
-    /// The price history of one printing, by the source's ID.
+    /// The price history of one printing, by Scryfall's ID.
     public func series(ofPrinting id: String) async throws -> [Series] {
         try await database.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT finish, currency, changes FROM price_series
-                WHERE source_id = ? AND source = ? ORDER BY finish, currency
-                """, arguments: [id, CatalogueImporter.source]).map {
-                    Series(finish: $0["finish"], currency: $0["currency"],
-                           changes: Self.unpack($0["changes"]))
+            let days = try Self.days(in: db)
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT finish, currency, source, changes FROM price_series
+                WHERE source_id = ? ORDER BY finish, currency
+                """, arguments: [id])
+            var found: [Series] = []
+            for row in rows {
+                let (finish, currency): (String, String) = (row["finish"], row["currency"])
+                if found.last?.finish == finish, found.last?.currency == currency { continue }
+                var sources: [String: [(day: Int, cents: Int?)]] = [:]
+                for row in rows where row["finish"] == finish && row["currency"] == currency {
+                    sources[row["source"]] = Self.unpackDays(row["changes"])
                 }
+                found.append(Series(finish: finish, currency: currency, changes: Self.join(sources, on: days)))
+            }
+            return found
         }
     }
 
-    /// The days prices were recorded on, oldest first. Prices on other days aren't known.
-    public func recordedDays() async throws -> [Date] {
-        try await database.read { db in
-            try Int.fetchAll(
-                db, sql: "SELECT day FROM recorded_day WHERE source = ? ORDER BY day",
-                arguments: [CatalogueImporter.source]).map(Self.date)
+    /// Takes each day's price from the source that has that day.
+    private static func join(
+        _ sources: [String: [(day: Int, cents: Int?)]], on days: [(day: Int, source: String)]
+    ) -> [Change] {
+        var next: [String: Int] = [:]
+        var changes: [Change] = []
+        for (day, source) in days {
+            let its = sources[source] ?? []
+            var index = next[source, default: 0]
+            while index < its.count, its[index].day <= day { index += 1 }
+            next[source] = index
+            let cents = index > 0 ? its[index - 1].cents : nil
+            if changes.isEmpty ? cents != nil : changes.last!.cents != cents {
+                changes.append(Change(date: date(of: day), cents: cents))
+            }
         }
+        return changes
+    }
+
+    /// Each day with prices and where they're from, oldest first. A price this Mac recorded
+    /// goes before one that was filled in.
+    private static func days(in db: Database) throws -> [(day: Int, source: String)] {
+        try Row.fetchAll(db, sql: """
+            SELECT day, max(source) AS source FROM recorded_day
+            WHERE source IN ('\(CatalogueImporter.source)', '\(pastSource)') GROUP BY day ORDER BY day
+            """).map { ($0["day"], $0["source"]) } // "scryfall" sorts after "mtgjson"
+    }
+
+    /// The days there are prices for, oldest first. Prices on other days aren't known.
+    public func recordedDays() async throws -> [Date] {
+        try await database.read { try Self.days(in: $0).map { Self.date(of: $0.day) } }
     }
 
     /// Nil until something is recorded.
@@ -180,11 +213,15 @@ public struct PriceHistory: Sendable {
     }
 
     static func unpack(_ data: Data) -> [Change] {
+        unpackDays(data).map { Change(date: date(of: $0.day), cents: $0.cents) }
+    }
+
+    static func unpackDays(_ data: Data) -> [(day: Int, cents: Int?)] {
         let bytes = [UInt8](data)
         return stride(from: 0, to: bytes.count - 5, by: 6).map { start in
             let day = Int(bytes[start]) << 8 | Int(bytes[start + 1])
             let price = bytes[(start + 2)..<(start + 6)].reduce(0) { $0 << 8 | Int($1) }
-            return Change(date: date(of: day), cents: price == 0 ? nil : price - 1)
+            return (day, price == 0 ? nil : price - 1)
         }
     }
 }

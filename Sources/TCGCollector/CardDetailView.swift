@@ -85,6 +85,21 @@ struct CardDetailView: View {
                                        game: model.session.game)
                             .id(model.printing.id) // so what's pointed at doesn't carry over
                     }
+                    if model.offersPastPrices || model.isFilling {
+                        HStack {
+                            Button("Add the Last 90 Days") { Task { await model.addPastPrices() } }
+                                .disabled(model.isFilling)
+                            if model.isFilling {
+                                ProgressView().controlSize(.small)
+                                Text("You can close this meanwhile").foregroundStyle(.secondary)
+                            }
+                        }
+                        Text("Downloads about 50 MB from MTGJSON, for every card at once.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if let problem = model.fillProblem, !model.isFilling {
+                            Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

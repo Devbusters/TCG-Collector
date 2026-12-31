@@ -22,11 +22,18 @@ final class CardDetailModel: Identifiable {
     private let start: Printing
     private let catalogue: Catalogue
     private let history: PriceHistory?
+    private let fill: (() async -> String?)?
+    /// Whether past prices can be added and never were.
+    private(set) var offersPastPrices = false
+    private(set) var isFilling = false
+    private(set) var fillProblem: String?
     private var recorded: (printing: String, days: [Date], series: [PriceHistory.Series])?
 
     init(
-        printing: Printing, catalogue: Catalogue, history: PriceHistory?, session: CollectionSession
+        printing: Printing, catalogue: Catalogue, history: PriceHistory?, session: CollectionSession,
+        fillHistory: (() async -> String?)? = nil
     ) {
+        fill = fillHistory
         self.history = history
         start = printing
         selection = printing.id
@@ -80,6 +87,17 @@ final class CardDetailModel: Identifiable {
               let series = try? await history.series(ofPrinting: id), id == printing.id
         else { return }
         recorded = (id, days, series)
+        let isFilled = try? await history.isFilled()
+        offersPastPrices = fill != nil && isFilled == false
+    }
+
+    func addPastPrices() async {
+        guard let fill, !isFilling else { return }
+        isFilling = true
+        fillProblem = await fill()
+        recorded = nil
+        await loadHistory()
+        isFilling = false
     }
 
     /// Nil until it's read.

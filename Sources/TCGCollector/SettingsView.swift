@@ -36,6 +36,14 @@ struct SettingsView: View {
                     if let size = app.priceHistorySize {
                         LabeledContent("Size", value: size.formatted(.byteCount(style: .file)))
                     }
+                    if app.canFillHistory {
+                        LabeledContent {
+                            Button("Add Missing Days") { Task { await app.fillHistory() } }
+                                .disabled(app.filling.isRunning)
+                        } label: {
+                            FillingStatus(filling: app.filling)
+                        }
+                    }
                     if let problem = app.historyProblem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
@@ -43,7 +51,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Price history")
                 } footer: {
-                    Text("Every update adds that day's prices for all cards. Days without an update can't be filled in later. Nothing is deleted.")
+                    Text("Every update adds that day's prices for all cards. If days from the last 90 are missing, it also gets those from MTGJSON, which downloads about 50 MB. Older days can't be added later. Nothing is deleted.")
                         .foregroundStyle(.secondary)
                 }
                 Section("Backups") {
@@ -63,7 +71,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 600)
+        .frame(width: 520, height: 680)
         .task(id: app.historyVersion) { history = await app.priceHistorySummary() }
     }
 
@@ -96,13 +104,46 @@ struct UpdateStatus: View {
     }
 }
 
+/// What adding past prices is doing, in one line.
+struct FillingStatus: View {
+    var filling: AppModel.Filling
+
+    var body: some View {
+        switch filling {
+        case .idle: Text("Get days from the last 90 that are missing")
+        case .running(.downloading(let fraction)):
+            ProgressView("Downloading past prices…", value: min(max(fraction, 0), 1))
+        case .running(.reading(let fraction)):
+            ProgressView("Reading past prices…", value: min(max(fraction, 0), 1))
+        case .running(.saving):
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Saving past prices…")
+            }
+        case .finished(let message):
+            Label(message, systemImage: "checkmark.circle.fill")
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+}
+
 /// Offers an update when the catalogue is getting old, then shows how it's going. You can keep
 /// adding cards meanwhile.
 struct UpdateBar: View {
     var app: AppModel
 
     var body: some View {
-        if app.update != .idle {
+        if app.filling != .idle {
+            bar {
+                FillingStatus(filling: app.filling)
+                Spacer()
+                if case .failed = app.filling {
+                    Button("Try Again") { Task { await app.fillHistory() } }
+                }
+                if !app.filling.isRunning { Button("Dismiss") { app.dismissUpdate() } }
+            }
+        } else if app.update != .idle {
             bar {
                 UpdateStatus(update: app.update)
                 Spacer()

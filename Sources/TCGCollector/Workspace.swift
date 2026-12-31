@@ -28,6 +28,8 @@ final class Workspace {
     private(set) var catalogue: Catalogue
     /// Nil until prices are being recorded.
     var history: PriceHistory?
+    /// Gets past prices, and returns what went wrong, if anything. Nil if this app can't.
+    var fillHistory: (() async -> String?)?
 
     init(
         catalogue: Catalogue, store: CollectionStore, sets: [CardSet],
@@ -58,7 +60,8 @@ final class Workspace {
     func showDetails(of printing: Printing) {
         collection.commitDrafts()
         detail = CardDetailModel(
-            printing: printing, catalogue: catalogue, history: history, session: session)
+            printing: printing, catalogue: catalogue, history: history, session: session,
+            fillHistory: fillHistory)
     }
 
     /// Opens the details of the selected card on either screen.
