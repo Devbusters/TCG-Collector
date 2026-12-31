@@ -417,7 +417,7 @@ extension Catalogue {
     }
 
     /// In the order asked.
-    func printings(withIDs ids: [String]) async throws -> [Printing] {
+    public func printings(withIDs ids: [String]) async throws -> [Printing] {
         let list = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
         let found = try await database.read { db in
             try Row.fetchAll(db, sql: """

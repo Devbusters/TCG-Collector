@@ -39,6 +39,8 @@ struct WorkspaceCommands: Commands {
             Button("Collection") { workspace?.screen = .collection }.keyboardShortcut("b")
             Button("Decks") { workspace?.screen = .decks }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("Finance") { workspace?.screen = .finance }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Card Details") { workspace?.showSelectedDetails() }.keyboardShortcut("i")
             Divider()
             Button("Bigger Cards") { workspace?.session.zoom(by: CardSize.step) }

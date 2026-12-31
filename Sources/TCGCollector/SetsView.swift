@@ -68,6 +68,7 @@ private struct SetRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
+            SetSymbol(set: set)
             VStack(alignment: .leading) {
                 Text(set.name).lineLimit(1)
                 Text("\(set.code.uppercased()), \(String(set.releasedAt.prefix(4)))")
@@ -111,6 +112,7 @@ private struct OpenSet: View {
             HStack(spacing: 16) {
                 Button { model.close() } label: { Label("All Sets", systemImage: "chevron.left") }
                     .keyboardShortcut("[")
+                SetSymbol(set: set, size: 22)
                 Text(set.name).font(.headline).lineLimit(1)
                 Spacer()
                 if let count = model.openCount { SetBar(count: count).frame(width: 340) }
@@ -181,7 +183,7 @@ private struct SetCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // Faded, not turned grey, because Scryfall doesn't allow desaturating card images.
-            CardImage(printing: printing, isLarge: isLarge).opacity(isFaded && !isSelected ? 0.35 : 1)
+            TurningCardImage(printing: printing, isLarge: isLarge).opacity(isFaded && !isSelected ? 0.35 : 1)
             Text(printing.name).font(.callout).lineLimit(1)
             HStack {
                 Text(printing.collectorNumber).monospacedDigit()
@@ -200,8 +202,9 @@ private struct SetCell: View {
         }
         .contentShape(.rect)
         .contextMenu { Button("Card Details", action: showDetails) }
-        .simultaneousGesture(TapGesture(count: 2).onEnded(showDetails))
-        .onTapGesture(perform: select)
+        // In this order, so clicking the button that turns a card over doesn't open it.
+        .onTapGesture(count: 2, perform: showDetails)
+        .simultaneousGesture(TapGesture().onEnded(select))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)

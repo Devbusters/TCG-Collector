@@ -14,7 +14,7 @@ The icon is drawn by `scripts/make-icon.swift`. After changing it, run `swift sc
 
 ## Card data
 
-Card data comes from [Scryfall](https://scryfall.com/docs/api) and comes with the app, so everything but card images works offline from the first launch. Updates are saved as `catalogue.sqlite` in `~/Library/Application Support/TCG Collector/`, and the app uses whichever is newer. That file can be deleted at any time.
+Card data comes from [Scryfall](https://scryfall.com/docs/api) and comes with the app, so everything but pictures works offline from the first launch. Updates are saved as `catalogue.sqlite` in `~/Library/Application Support/TCG Collector/`, and the app uses whichever is newer. That file can be deleted at any time.
 
 The data isn't in this repository. `build-dmg.sh` gets it from Scryfall and keeps it in `.build/catalogue` for a day, with a table of card IDs from MTGJSON that past prices need. An app started with `swift run` has neither, so it offers to download the cards and can't fill in past prices.
 
@@ -26,7 +26,7 @@ Prices are Scryfall's daily estimates, saved with the catalogue. They come from 
 
 ## Search
 
-On All Cards and in the collection, type words to search as before, or filters in the style of [Scryfall's syntax](https://scryfall.com/docs/syntax), such as `t:goblin c:r (eur<1 or is:foil) -o:haste`. The **?** beside the search lists them. Anything the app doesn't know is pointed out and left out of the search.
+On All Cards and in the collection, type words to search as before, or filters in the style of [Scryfall's syntax](https://scryfall.com/docs/syntax), such as `t:goblin c:r (eur<1 or is:foil) -o:haste` or `legal:modern`. The **?** beside the search lists them. Anything the app doesn't know is pointed out and left out of the search.
 
 - All Cards lists one printing of each card. Add `unique:prints` for all of them, or lock a set. `is:owned` finds cards you have.
 - In the collection, filters look at your own copies, so `is:foil` means your copy is foil. It also has `place:`, `lang:`, `cond:`, `qty`, `paid` and `note:`.
@@ -36,7 +36,15 @@ Results are close to Scryfall's but can differ by a few cards, and Scryfall has 
 
 ## Card details
 
-⌘I or a double-click opens a card. It shows the current official rules text, which can differ from what's printed, with the formats it's legal in, its rulings, prices and every printing. The symbols are the app's own drawings.
+⌘I or a double-click opens a card on any screen. To add one from All Cards, select it and press Return, or right-click it. It shows the current official rules text, which can differ from what's printed, with the formats it's legal in, its rulings, prices and every printing. The symbols are the app's own drawings.
+
+A card with two sides has a button in the middle while you point at it, in every grid, which turns it over.
+
+## Finance
+
+⇧⌘F shows which prices rose or fell the most over 1, 7, 30 or 90 days, for your collection or for every card, by percentage or by amount. Each list has up to 50 cards, foil and nonfoil apart. Double-click one for its chart.
+
+It works from the price history below. Two kinds of price are left out, because they'd fill the lists with changes that never happened: cards that Scryfall and MTGJSON disagree on by more than 5% on the same day, when the two days come from different sources, and prices of 0.02 or less, which Cardmarket often shows when nobody is selling a card.
 
 ## Price history
 
@@ -78,6 +86,8 @@ Each card shows how many copies you have, in any printing, and where they are. T
 
 Choosing a format points out cards that aren't legal in it, or have too many copies. It doesn't check the deck's size or a commander's colours.
 
+Each deck's picture is the art of its commander, or else of a card that stands out. To choose another, use **Use as the Deck's Picture** in the **…** menu beside a card.
+
 Decks are saved with your collection and are in its backups, but not in its CSV export.
 
 ## Sets
@@ -88,7 +98,7 @@ Inside a set, **List Missing Cards** shows what they cost and copies them as tex
 
 ## Keyboard
 
-⌘N shows All Cards, where you add them, ⌘B the collection and ⇧⌘D the decks. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. ⌘+ and ⌘- make cards bigger or smaller, like the slider below them, and ⌘0 puts them back. In the collection, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows All Cards, where you add them, ⌘B the collection, ⇧⌘D the decks and ⇧⌘F the finance screen. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. ⌘+ and ⌘- make cards bigger or smaller, like the slider below them, and ⌘0 puts them back. In the collection, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
 On the All Cards screen:
 

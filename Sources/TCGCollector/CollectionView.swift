@@ -345,11 +345,12 @@ private struct CollectionCell: View {
         }
         .contentShape(.rect)
         .contextMenu { Button("Card Details", action: showDetails) }
-        .simultaneousGesture(TapGesture(count: 2).onEnded(showDetails))
-        .onTapGesture {
+        // In this order, so clicking the button that turns a card over doesn't open it.
+        .onTapGesture(count: 2, perform: showDetails)
+        .simultaneousGesture(TapGesture().onEnded {
             let keys = NSEvent.modifierFlags
             model.select(item, keys.contains(.command) ? .toggle : keys.contains(.shift) ? .range : .only)
-        }
+        })
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.select(item, .only) }
@@ -364,7 +365,7 @@ struct EntryImage: View {
 
     var body: some View {
         if let printing = item.card?.printing {
-            CardImage(printing: printing, isLarge: isLarge)
+            TurningCardImage(printing: printing, isLarge: isLarge)
         } else {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(.quaternary)

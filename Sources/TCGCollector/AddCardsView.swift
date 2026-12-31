@@ -7,38 +7,34 @@ struct AddCardsView: View {
     var showDetails: (Printing) -> Void
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        SearchField(text: $model.text, prompt: prompt, onKey: handle)
-                            .overlay(alignment: .trailing) {
-                                if !model.text.isEmpty {
-                                    ClearButton { model.text = "" }.imageScale(.large).padding(.trailing, 8)
-                                }
-                            }
-                        SearchHelpButton()
-                    }
-                    DefaultsBar(model: model)
-                    status
-                }
-                .padding()
-                Divider()
-                ResultsGrid(model: model, showDetails: showDetails)
-                Divider()
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("\(count). Card data from Scryfall, \(model.catalogue.info.sourceDate.dayText).")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    CardSizeSlider(session: model.session)
+                    SearchField(text: $model.text, prompt: prompt, onKey: handle)
+                        .overlay(alignment: .trailing) {
+                            if !model.text.isEmpty {
+                                ClearButton { model.text = "" }.imageScale(.large).padding(.trailing, 8)
+                            }
+                        }
+                    SearchHelpButton()
                 }
-                .padding(8)
+                DefaultsBar(model: model)
+                status
             }
-            .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
-            RecentList(model: model)
-                .frame(minWidth: 260, idealWidth: 300, maxWidth: 420, maxHeight: .infinity)
+            .padding()
+            Divider()
+            ResultsGrid(model: model, showDetails: showDetails)
+            Divider()
+            HStack {
+                Text("\(count). Card data from Scryfall, \(model.catalogue.info.sourceDate.dayText).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                CardSizeSlider(session: model.session)
+            }
+            .padding(8)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// How many cards the search found, or how many there are.
@@ -57,12 +53,18 @@ struct AddCardsView: View {
     @ViewBuilder private var status: some View {
         let message = model.showsCurrentResults && !model.problems.isEmpty
             ? .init(text: model.problems.joined(separator: " "), isProblem: true) : model.message
-        Label(message?.text ?? "Type a name or number, or pick a card with the arrow keys, then press Return to add it.",
+        Label(message?.text ?? "Type a name or number, or pick a card, then press Return to add it. Double-click a card for its details.",
               systemImage: message.map { $0.isProblem ? "exclamationmark.triangle.fill" : "checkmark.circle.fill" } ?? "return")
             .foregroundStyle(message == nil ? AnyShapeStyle(.secondary)
                              : message!.isProblem ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
             .lineLimit(2, reservesSpace: true)
+            .popover(isPresented: Binding { pricing != nil } set: { if !$0 { model.pricing = nil } }) {
+                if let pricing { PaidPopover(model: model, addition: pricing) }
+            }
     }
+
+    /// The added card whose price is being typed, if any.
+    private var pricing: Addition? { model.recent.first { $0.id == model.pricing } }
 
     private func handle(_ key: SearchField.Key) -> Bool {
         switch key {
@@ -202,7 +204,8 @@ private struct ResultsGrid: View {
                         spacing: CardSize.spacing
                     ) {
                         ForEach(Array(model.results.enumerated()), id: \.element.id) { index, printing in
-                            ResultCell(model: model, printing: printing, isSelected: index == model.selection)
+                            ResultCell(model: model, printing: printing, isSelected: index == model.selection,
+                                       showDetails: { showDetails(printing) })
                                 .contextMenu {
                                     Button("Add to Collection") { model.add(printing) }
                                     Button("Card Details") { showDetails(printing) }
@@ -230,11 +233,12 @@ private struct ResultCell: View {
     var model: AddCardsModel
     var printing: Printing
     var isSelected: Bool
+    var showDetails: () -> Void
 
     var body: some View {
         let owned = model.owned[printing.id] ?? 0
         VStack(alignment: .leading, spacing: 4) {
-            CardImage(printing: printing, isLarge: CardSize.needsLargeImages(model.session.cardWidth))
+            TurningCardImage(printing: printing, isLarge: CardSize.needsLargeImages(model.session.cardWidth))
             Text(printing.name).font(.callout).lineLimit(1)
             Text("\(model.label(printing)), \(String(printing.releasedAt.prefix(4)))")
                 .font(.caption).monospacedDigit()
@@ -254,97 +258,13 @@ private struct ResultCell: View {
             if isSelected { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2) }
         }
         .contentShape(.rect)
-        .onTapGesture(count: 2) { model.add(printing) }
+        .onTapGesture(count: 2, perform: showDetails)
         .simultaneousGesture(TapGesture().onEnded { model.select(printing) })
-        .help("Double-click to add")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { model.add(printing) }
-    }
-}
-
-private struct RecentList: View {
-    var model: AddCardsModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(model.recent.isEmpty ? "Just added" : "Just added: \(model.recent.count)")
-                .font(.headline)
-                .padding()
-            Divider()
-            if model.recent.isEmpty {
-                ContentUnavailableView(
-                    "Nothing added yet", systemImage: "tray",
-                    description: Text("Cards you add appear here until you quit, so you can fix or undo them."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollViewReader { scroll in
-                    List(model.recent) { RecentRow(model: model, addition: $0) }
-                        // The list otherwise stays where it is when rows appear above.
-                        .onChange(of: model.recent.first?.id) { _, newest in
-                            if let newest { scroll.scrollTo(newest, anchor: .top) }
-                        }
-                }
-            }
-        }
-    }
-}
-
-private struct RecentRow: View {
-    @Bindable var model: AddCardsModel
-    var addition: Addition
-
-    private var places: [String] {
-        let chosen = model.defaults.place
-        return model.session.places + (chosen.isEmpty || model.session.places.contains(chosen) ? [] : [chosen])
-    }
-
-    var body: some View {
-        HStack(alignment: .top) {
-            CardImage(printing: addition.printing).frame(width: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(addition.printing.name).lineLimit(1)
-                Text(model.label(addition.printing)).font(.caption).monospacedDigit()
-                Text(model.describe(addition.details)).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                model.pricing = addition.id
-            } label: {
-                Label("Set the price paid for \(addition.printing.name)", systemImage: "tag")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.borderless)
-            .help("Set the price paid (⌥⌘P for the last card)")
-            .popover(isPresented: Binding { model.pricing == addition.id } set: {
-                if !$0, model.pricing == addition.id { model.pricing = nil }
-            }) {
-                PaidPopover(model: model, addition: addition)
-            }
-            Menu {
-                DetailPickers(game: model.game, finishes: addition.printing.finishes,
-                              details: Binding { addition.details } set: { model.change(addition, to: $0) })
-                    .pickerStyle(.menu)
-                Picker("Place", selection: Binding { addition.details.place } set: { place in
-                    var details = addition.details
-                    details.place = place
-                    model.change(addition, to: details)
-                }) {
-                    Text("No place").tag("")
-                    ForEach(places, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.menu)
-                Divider()
-                Button("Remove This Card", role: .destructive) { model.undo(addition) }
-            } label: {
-                Label("Correct \(addition.printing.name)", systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-        }
-        .padding(.vertical, 2)
+        .accessibilityAction { model.select(printing) }
+        .accessibilityAction(named: "Add to collection") { model.add(printing) }
+        .accessibilityAction(named: "Card details", showDetails)
     }
 }
 

@@ -64,8 +64,12 @@ public struct Catalogue: Sendable {
     public func sets() async throws -> [CardSet] {
         try await database.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM card_set ORDER BY released_at DESC, name")
-                .map { CardSet(code: $0["code"], name: $0["name"], releasedAt: $0["released_at"]) }
+                .map(Self.set)
         }
+    }
+
+    private static func set(_ row: Row) -> CardSet {
+        CardSet(code: row["code"], name: row["name"], releasedAt: row["released_at"], icon: row["icon"])
     }
 
     /// Every set, newest first, with how much of it these printings make up.
@@ -85,7 +89,7 @@ public struct Catalogue: Sendable {
                         AND printing.source_id = wanted.value
                     GROUP BY set_id
                 )
-                SELECT card_set.code, card_set.name, card_set.released_at,
+                SELECT card_set.code, card_set.name, card_set.released_at, card_set.icon,
                     size.printings, size.cards,
                     coalesce(owned.printings, 0) AS owned_printings,
                     coalesce(owned.cards, 0) AS owned_cards
@@ -95,7 +99,7 @@ public struct Catalogue: Sendable {
                 ORDER BY card_set.released_at DESC, card_set.name
                 """, arguments: [list]).map {
                     SetProgress(
-                        set: CardSet(code: $0["code"], name: $0["name"], releasedAt: $0["released_at"]),
+                        set: Self.set($0),
                         printings: $0["printings"], ownedPrintings: $0["owned_printings"],
                         cards: $0["cards"], ownedCards: $0["owned_cards"])
                 }

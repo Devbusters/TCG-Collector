@@ -141,6 +141,9 @@ public struct CollectionStore: Sendable {
                 ) WITHOUT ROWID;
                 """)
         }
+        migrator.registerMigration("5 deck pictures") { db in
+            try db.execute(sql: "ALTER TABLE deck ADD COLUMN picture_card_id TEXT")
+        }
         return migrator
     }
 

@@ -11,6 +11,11 @@ public struct MagicFacts: Codable, Sendable, Equatable {
 public struct PrintingImage: Codable, Sendable, Equatable {
     public var grid: String
     public var display: String
+
+    /// The address of only the art, if there is one.
+    public var art: String? {
+        grid.contains("/grid/") ? grid.replacing("/grid/", with: "/art/", maxReplacements: 1) : nil
+    }
 }
 
 /// One version of a card: a particular number in a particular set.
@@ -65,6 +70,8 @@ public struct CardSet: Identifiable, Sendable, Equatable {
     public var code: String
     public var name: String
     public var releasedAt: String
+    /// The address of the set's symbol, an SVG in black.
+    public var icon: String?
     public var id: String { code }
 }
 

@@ -139,6 +139,51 @@ final class DecksModel {
         arrange()
     }
 
+    // MARK: - Pictures
+
+    struct PictureSource: Equatable {
+        var decks: [Deck]
+        var catalogueDate: Date
+    }
+
+    /// The card that pictures each deck, by the deck's ID.
+    private(set) var pictures: [Int64: Printing] = [:]
+
+    var pictureSource: PictureSource {
+        PictureSource(decks: decks, catalogueDate: catalogue.info.sourceDate)
+    }
+
+    /// Chooses the pictures. Run it whenever `pictureSource` changes. Without one, a deck still works.
+    func refreshPictures() async {
+        let source = pictureSource
+        let ids = Set(source.decks.flatMap { $0.cards.map(\.cardID) })
+        let asked = Set(source.decks.flatMap { $0.cards.compactMap(\.printingID) })
+        guard let art = try? await catalogue.deckArt(ofCards: ids),
+              let printings = try? await catalogue.printings(withIDs: Array(asked)),
+              source == pictureSource else { return }
+        let byID = Dictionary(printings.map { ($0.id, $0) }) { first, _ in first }
+        pictures = Dictionary(uniqueKeysWithValues: source.decks.compactMap { deck in
+            Self.pictureCard(of: deck, art: art).flatMap { card in
+                (card.printingID.flatMap { byID[$0] } ?? art[card.cardID]?.printing).map { (deck.id, $0) }
+            }
+        })
+    }
+
+    /// The chosen card, or else the commander, or else the card in the main deck that stands out most.
+    private static func pictureCard(of deck: Deck, art: [String: DeckArt]) -> Deck.Card? {
+        let cards = deck.cards.filter { art[$0.cardID] != nil }
+        if let chosen = cards.first(where: { $0.cardID == deck.pictureCardID }) { return chosen }
+        if let commander = cards.first(where: { $0.board == .commander }) { return commander }
+        let main = cards.filter { $0.board == .main }
+        return (main.isEmpty ? cards : main).max {
+            let (a, b) = (art[$0.cardID]!.rank, art[$1.cardID]!.rank)
+            return a == b ? $0.name > $1.name : a < b
+        }
+    }
+
+    /// - Parameter row: nil to have the app choose.
+    func setPicture(_ row: Row?) { edit("Picture Change") { $0.pictureCardID = row?.card.cardID } }
+
     // MARK: - Working out what's owned
 
     private func arrange() {
@@ -295,7 +340,9 @@ final class DecksModel {
 
     func duplicate() {
         guard let open else { return }
-        save(Deck(name: "\(open.name) copy", format: open.format, cards: open.cards), replacing: nil, "Copy")
+        var copy = Deck(name: "\(open.name) copy", format: open.format, cards: open.cards)
+        copy.pictureCardID = open.pictureCardID
+        save(copy, replacing: nil, "Copy")
     }
 
     func delete() {

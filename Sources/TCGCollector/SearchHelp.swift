@@ -23,7 +23,7 @@ struct SearchHelpButton: View {
         ("id<=esper", "Fits a commander's colours"), ("m:{W/U}", "Mana cost"),
         ("mv<=3", "Mana value"), ("pow>=4, tou, loy", "Power, toughness, loyalty. Also pow>tou"),
         ("r>=rare", "Rarity"), ("s:mh3", "Set, by code or name"), ("cn:161", "Collector number"),
-        ("f:modern", "Legal in a format. Also banned: and restricted:"),
+        ("legal:modern", "Legal in a format. Also f:, banned: and restricted:"),
         ("eur<2", "Price. Also usd"), ("year>=2020", "When it was released"),
         ("a:\"rebecca guay\"", "Artist"), ("ft:fire", "Story text"),
         ("is:foil", "Also etched, commander, permanent, spell, historic, vanilla, hybrid, phyrexian, reprint"),

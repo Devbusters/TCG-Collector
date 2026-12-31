@@ -10,6 +10,7 @@ final class Workspace {
         case add = "All Cards"
         case collection = "Collection"
         case decks = "Decks"
+        case finance = "Finance"
         var id: Self { self }
     }
 
@@ -21,15 +22,16 @@ final class Workspace {
     let collection: CollectionModel
     let sets: SetsModel
     let decks: DecksModel
+    let finance: FinanceModel
     /// The card whose details are open, if any.
     var detail: CardDetailModel?
     /// The file being imported, if any.
     var importing: ImportModel?
     private(set) var catalogue: Catalogue
     /// Nil until prices are being recorded.
-    var history: PriceHistory?
+    var history: PriceHistory? { didSet { finance.history = history } }
     /// Gets past prices, and returns what went wrong, if anything. Nil if this app can't.
-    var fillHistory: (() async -> String?)?
+    var fillHistory: (() async -> String?)? { didSet { finance.fill = fillHistory } }
 
     init(
         catalogue: Catalogue, store: CollectionStore, sets: [CardSet],
@@ -42,6 +44,7 @@ final class Workspace {
         collection = CollectionModel(catalogue: catalogue, session: session)
         self.sets = SetsModel(catalogue: catalogue, session: session, settings: settings)
         decks = DecksModel(catalogue: catalogue, session: session, settings: settings)
+        finance = FinanceModel(catalogue: catalogue, session: session, settings: settings)
         collection.onRename = { [addCards] old, new in
             if addCards.defaults.place == old { addCards.defaults.place = new }
         }
@@ -54,6 +57,7 @@ final class Workspace {
         addCards.use(new, sets: newSets)
         sets.use(new)
         decks.use(new)
+        finance.use(new)
         catalogue = new
     }
 
@@ -71,6 +75,7 @@ final class Workspace {
         case .collection where collection.layout == .sets: sets.selectedPrinting
         case .collection: collection.selected.first?.card?.printing
         case .decks: decks.selectedPrinting
+        case .finance: finance.selectedPrinting
         }
         if let printing { showDetails(of: printing) }
     }
@@ -88,6 +93,7 @@ final class Workspace {
         case .collection where collection.layout == .sets: return // nothing changes there
         case .collection: collection.undo()
         case .decks: decks.undo()
+        case .finance: return // nothing changes there
         }
         addCards.refreshRecent()
     }

@@ -23,6 +23,11 @@ import Testing
         #expect(root("t:") == nil && !SearchQuery("t:").isPlain)
         #expect(root("(t:elf") == term("t", .matches, "elf") && root("t:elf)") == term("t", .matches, "elf"))
         #expect(root(") ( or -") == .word("-"))
+        // A space after the colon still means the filter, if a plain word follows.
+        #expect(SearchQuery("legal: modern t:elf").root.map { "\($0)" }?.contains("modern") == true)
+        guard case .term(let spaced) = root("legal: modern") else { return #expect(Bool(false)) }
+        #expect(spaced.key == "legal" && spaced.value == "modern")
+        #expect(root("t: c:g") == term("c", .matches, "g") && root("t: or c:g") == term("c", .matches, "g"))
         // Nothing typed on the way to a search may crash.
         let long = "-(t:elf or !\"Fire // Ice\") o:\"a b\" c>=wu 'x (("
         for end in long.indices { _ = root(String(long[..<end])); _ = root(String(long[end...])) }

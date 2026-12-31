@@ -40,12 +40,13 @@ public struct CatalogueStore: Sendable {
         progress(.downloading(fraction: 0))
         let bulk = try await scryfall.bulkFile(.cards)
         guard Self.isNewer(bulk.updatedAt, than: current) else { return nil }
+        let icons = try await scryfall.setIcons()
         let rulings = try await scryfall.download(try await scryfall.bulkFile(.rulings))
         defer { try? FileManager.default.removeItem(at: rulings) }
         let download = try await scryfall.download(bulk) { progress(.downloading(fraction: $0)) }
         defer { try? FileManager.default.removeItem(at: download) }
         return try await replace(
-            with: download, rulings: rulings, sourceDate: bulk.updatedAt, progress: progress)
+            with: download, rulings: rulings, icons: icons, sourceDate: bulk.updatedAt, progress: progress)
     }
 
     /// Dates are saved to the millisecond, so a tiny difference means the same file.
@@ -57,6 +58,7 @@ public struct CatalogueStore: Sendable {
     func replace(
         with download: URL,
         rulings: URL? = nil,
+        icons: [String: String] = [:],
         sourceDate: Date,
         progress: @escaping @Sendable (Progress) -> Void = { _ in }
     ) async throws -> Catalogue {
@@ -66,7 +68,7 @@ public struct CatalogueStore: Sendable {
         try? FileManager.default.removeItem(at: new) // left by an interrupted update
         defer { try? FileManager.default.removeItem(at: new) }
 
-        try CatalogueImporter.build(from: download, rulings: rulings, to: new, sourceDate: sourceDate) {
+        try CatalogueImporter.build(from: download, rulings: rulings, icons: icons, to: new, sourceDate: sourceDate) {
             progress(.importing(printings: $0))
         }
         guard Catalogue(url: new) != nil else { throw CatalogueError.unexpectedFormat }

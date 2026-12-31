@@ -138,7 +138,7 @@ public struct SearchQuery: Sendable, Equatable {
             guard let comparison = SearchQuery.Comparison(rawValue: two)
                     ?? SearchQuery.Comparison(rawValue: String(two.prefix(1))) else { return nil }
             index = end + comparison.rawValue.count
-            let value = value()
+            let value = value(orAfterSpaceFor: key)
             if value.isEmpty {
                 // Part of a name, as in "Circle of Protection: Red", or a filter still being typed.
                 guard SearchFilter.isKnown(key) else {
@@ -151,6 +151,20 @@ public struct SearchQuery: Sendable, Equatable {
             foundSyntax = true
             return .term(Term(key: key, comparison: comparison, value: value,
                               text: String(characters[start..<index])))
+        }
+
+        /// Also reads `legal: modern`, with a space, if it's clear that the next word belongs to it.
+        private mutating func value(orAfterSpaceFor key: String) -> String {
+            let start = index
+            let value = value()
+            guard value.isEmpty, index == start, SearchFilter.isKnown(key) else { return value }
+            skipSpaces()
+            if !isAtEnd, !isNext("or"), !isNext("and"), !"(-!".contains(characters[index]) {
+                let next = self.value()
+                if !next.contains(where: { ":=<>".contains($0) }) { return next }
+            }
+            index = start
+            return ""
         }
 
         /// What follows a filter's name: up to a space, or everything in quotes.

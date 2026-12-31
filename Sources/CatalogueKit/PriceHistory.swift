@@ -164,7 +164,7 @@ public struct PriceHistory: Sendable {
 
     /// Each day with prices and where they're from, oldest first. A price this Mac recorded
     /// goes before one that was filled in.
-    private static func days(in db: Database) throws -> [(day: Int, source: String)] {
+    static func days(in db: Database) throws -> [(day: Int, source: String)] {
         try Row.fetchAll(db, sql: """
             SELECT day, max(source) AS source FROM recorded_day
             WHERE source IN ('\(CatalogueImporter.source)', '\(pastSource)') GROUP BY day ORDER BY day

@@ -9,11 +9,13 @@ enum CatalogueImporter {
     /// - Parameters:
     ///   - file: gzipped JSON Lines, one card object per line.
     ///   - rulings: the same, with one ruling per line.
+    ///   - icons: the address of each set's symbol, by the set's code.
     ///   - database: where to create the catalogue. Nothing may exist there yet.
     ///   - progress: called now and then with the number of printings added.
     static func build(
         from file: URL,
         rulings: URL? = nil,
+        icons: [String: String] = [:],
         to database: URL,
         sourceDate: Date,
         progress: (Int) -> Void = { _ in }
@@ -25,7 +27,7 @@ enum CatalogueImporter {
         }
         try queue.write { db in
             try CatalogueSchema.create(in: db)
-            var writer = try Writer(db: db, sourceDate: sourceDate)
+            var writer = try Writer(db: db, sourceDate: sourceDate, icons: icons)
             try read(file, as: ScryfallCard.self) { card, line in
                 if card.isPaper { try writer.add(card) }
                 if line.isMultiple(of: 1000) { progress(writer.printingCount) }
@@ -67,6 +69,7 @@ enum CatalogueImporter {
     private struct Writer {
         let db: Database
         let sourceDate: Date
+        let icons: [String: String]
         let encoder = JSONEncoder()
         let insertSet, insertCard, insertRules, insertPrinting, insertPrice: Statement
         let insertRuling, insertRulingText: Statement
@@ -83,11 +86,12 @@ enum CatalogueImporter {
             var isReversible: Bool
         }
 
-        init(db: Database, sourceDate: Date) throws {
+        init(db: Database, sourceDate: Date, icons: [String: String]) throws {
             self.db = db
+            self.icons = icons
             self.sourceDate = sourceDate
             insertSet = try db.makeStatement(sql: """
-                INSERT INTO card_set (game, code, name, released_at) VALUES (?, ?, ?, ?)
+                INSERT INTO card_set (game, code, name, released_at, icon) VALUES (?, ?, ?, ?, ?)
                 """)
             insertCard = try db.makeStatement(sql: """
                 INSERT INTO card (game, source_id, name, popularity, facts) VALUES (?, ?, ?, ?, ?)
@@ -156,7 +160,9 @@ enum CatalogueImporter {
 
         private mutating func setID(for card: ScryfallCard) throws -> Int64 {
             if let id = sets[card.set] { return id }
-            try insertSet.execute(arguments: [game, card.set, card.setName, card.releasedAt])
+            try insertSet.execute(arguments: [
+                game, card.set, card.setName, card.releasedAt, icons[card.set],
+            ])
             sets[card.set] = db.lastInsertedRowID
             return db.lastInsertedRowID
         }

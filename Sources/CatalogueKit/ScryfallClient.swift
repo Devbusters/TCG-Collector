@@ -43,6 +43,26 @@ public struct ScryfallClient: Sendable {
         return try decoder.decode(BulkFile.self, from: data)
     }
 
+    /// The address of each set's symbol, by the set's code.
+    func setIcons() async throws -> [String: String] {
+        let (data, response) = try await URLSession.shared.data(
+            for: request(URL(string: "https://api.scryfall.com/sets")!))
+        try check(response)
+        return try Self.decodeSetIcons(data)
+    }
+
+    static func decodeSetIcons(_ data: Data) throws -> [String: String] {
+        struct Sets: Decodable {
+            struct Item: Decodable { var code: String; var icon_svg_uri: String }
+            var data: [Item]
+        }
+        guard let sets = try? JSONDecoder().decode(Sets.self, from: data) else {
+            throw CatalogueError.unexpectedFormat
+        }
+        // What comes after the question mark changes every week, though the symbol doesn't.
+        return Dictionary(sets.data.map { ($0.code, String($0.icon_svg_uri.prefix { $0 != "?" })) }) { first, _ in first }
+    }
+
     /// Returns a temporary file, which the caller deletes.
     func download(
         _ file: BulkFile, progress: @escaping @Sendable (Double) -> Void = { _ in }
