@@ -1,7 +1,9 @@
+import AppKit
 import CollectionKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The menus. Every choice on the add screen has a shortcut. ⌘ sets what new cards get, and
+/// The menus. Every choice on the All Cards screen has a shortcut. ⌘ sets what new cards get, and
 /// ⌥⌘ corrects the card just added.
 ///
 /// Items are always enabled and have fixed names. macOS updates both late, which leaves shortcuts
@@ -9,9 +11,12 @@ import SwiftUI
 struct WorkspaceCommands: Commands {
     var app: AppModel
 
-    /// Nil while a card's details are open, because they cover the cards the menus change.
+    /// Nil while a sheet is open, because it covers the cards the menus change.
     private var workspace: Workspace? {
-        app.workspace?.detail == nil ? app.workspace : nil
+        guard let workspace = app.workspace, workspace.detail == nil,
+              workspace.importing == nil,
+              workspace.sets.shoppingList == nil else { return nil }
+        return workspace
     }
 
     /// Nil on other screens, so their shortcuts can't change cards that aren't in view.
@@ -23,10 +28,25 @@ struct WorkspaceCommands: Commands {
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") { undo() }.keyboardShortcut("z")
         }
+        CommandGroup(replacing: .importExport) {
+            Button("Import Cards from CSV…") { workspace?.chooseImport() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Export Collection as CSV…") { export() }.keyboardShortcut("e")
+        }
         CommandGroup(before: .toolbar) {
-            Button("Add Cards") { workspace?.screen = .add }.keyboardShortcut("n")
+            Button("All Cards") { workspace?.screen = .add }.keyboardShortcut("n")
             Button("Collection") { workspace?.screen = .collection }.keyboardShortcut("b")
             Button("Card Details") { workspace?.showSelectedDetails() }.keyboardShortcut("i")
+            Divider()
+            Button("Bigger Cards") { workspace?.session.zoom(by: CardSize.step) }
+                .keyboardShortcut("+")
+            Button("Smaller Cards") { workspace?.session.zoom(by: -CardSize.step) }
+                .keyboardShortcut("-")
+            Button("Usual Card Size") { workspace?.session.cardWidth = CardSize.usual }
+                .keyboardShortcut("0")
+            Divider()
+            Button("Update Prices and Cards") { Task { await app.updateCatalogue() } }
+                .keyboardShortcut("u")
             Divider()
         }
         CommandMenu("New Cards") {
@@ -65,6 +85,9 @@ struct WorkspaceCommands: Commands {
                 adding.changeLast { $0.language = adding.language(after: $0.language) }
             }
             .keyboardShortcut("g", modifiers: [.command, .option])
+            Divider()
+            Button("Set Price Paid…") { adding?.pricing = adding?.recent.first?.id }
+                .keyboardShortcut("p", modifiers: [.command, .option])
         }
     }
 
@@ -77,6 +100,23 @@ struct WorkspaceCommands: Commands {
         }
     }
 
+    private func export() {
+        guard let workspace else { return }
+        workspace.collection.commitDrafts()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        panel.nameFieldStringValue = "TCG Collection \(day).csv"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try Data(workspace.session.csv().utf8).write(to: url, options: .atomic)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
     /// Text being edited on the collection screen has its own undo, which goes first.
     private func undo() {
         guard let workspace else { return }
@@ -86,6 +126,20 @@ struct WorkspaceCommands: Commands {
             manager.undo()
         } else {
             workspace.undo()
+        }
+    }
+}
+
+extension Workspace {
+    /// Asks for a file to import.
+    func chooseImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.commaSeparatedText, .tabSeparatedText, .plainText]
+        panel.message = "Choose a CSV file exported from ManaBox, Moxfield or another app."
+        panel.prompt = "Choose"
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            self?.startImport(of: url)
         }
     }
 }

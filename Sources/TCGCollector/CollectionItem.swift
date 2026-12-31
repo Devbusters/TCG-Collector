@@ -17,6 +17,8 @@ struct CollectionItem: Identifiable, Equatable {
     var rarityRank: Int
     /// What one copy sells for, in cents of the chosen currency.
     var price: Int?
+    /// How that compares with the price paid, if both are known.
+    var change: PriceChange?
     fileprivate var searchable: String
 
     var id: Int64 { entry.id }
@@ -24,6 +26,8 @@ struct CollectionItem: Identifiable, Equatable {
     var addedAt: Date { entry.addedAt }
     /// Puts cards without a price below the cheapest.
     var priceRank: Int { price ?? -1 }
+    var paidRank: Int { entry.details.paid?.cents ?? -1 }
+    var changeRank: Int { change?.cents ?? .min }
 
     static let rarities = ["common", "uncommon", "rare", "mythic", "special", "bonus"]
 
@@ -40,6 +44,7 @@ struct CollectionItem: Identifiable, Equatable {
         language = game.name(ofLanguage: entry.details.language)
         rarityRank = Self.rarities.firstIndex(of: card?.printing.rarity ?? "") ?? .max
         price = card?.price(finish: entry.details.finish, currency: currency.rawValue)
+        change = PriceChange(paid: entry.details.paid, card: card, finish: entry.details.finish)
         searchable = Self.plain([
             entry.card.name, entry.card.setName, entry.card.setCode,
             entry.card.collectorNumber, card?.facts.type ?? "", entry.notes,

@@ -10,6 +10,8 @@ struct TCGCollectorApp: App {
         }
         .defaultSize(width: 1100, height: 750)
         .commands { WorkspaceCommands(app: delegate.model) }
+
+        Settings { SettingsView(app: delegate.model) }
     }
 }
 

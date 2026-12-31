@@ -14,6 +14,11 @@ struct CardDetailView: View {
                     heading
                     prices
                     owned
+                    if let chart = model.chart {
+                        Divider()
+                        PriceChartView(chart: chart, finish: $model.chartFinish, currency: model.session.currency, game: model.session.game)
+                            .id(model.printing.id) // so what's pointed at doesn't carry over
+                    }
                     Divider()
                     printings
                 }
@@ -22,7 +27,7 @@ struct CardDetailView: View {
             .padding(20)
             Divider()
             HStack {
-                Text("Prices are estimates from Scryfall, \(model.priceDate, format: .dateTime.day().month().year()). They don't allow for condition or language.")
+                Text("Prices are estimates from Scryfall, \(model.priceDate.dayText). They don't allow for condition or language.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -30,8 +35,9 @@ struct CardDetailView: View {
             }
             .padding()
         }
-        .frame(height: 640)
+        .frame(height: 720)
         .task { await model.load() }
+        .task(id: model.selection) { await model.loadHistory() }
     }
 
     private var images: some View {
@@ -84,9 +90,21 @@ struct CardDetailView: View {
                 Text("You don't own this printing.").foregroundStyle(.secondary)
             }
             ForEach(entries) { entry in
-                Text("You own \(entry.quantity): \(game.name(ofCondition: entry.details.condition)), \(game.name(ofLanguage: entry.details.language)), \(game.name(ofFinish: entry.details.finish))")
+                HStack {
+                    Text("You own \(entry.quantity): \(game.name(ofCondition: entry.details.condition)), \(game.name(ofLanguage: entry.details.language)), \(game.name(ofFinish: entry.details.finish))\(paid(entry))")
+                    if let change = PriceChange(
+                        paid: entry.details.paid, card: model.current, finish: entry.details.finish) {
+                        PriceChangeLabel(change: change)
+                    }
+                }
             }
         }
+    }
+
+    private func paid(_ entry: CollectionEntry) -> String {
+        guard let paid = entry.details.paid, let currency = Currency(rawValue: paid.currency)
+        else { return "" }
+        return ", paid \(currency.format(paid.cents) as String)"
     }
 
     private var printings: some View {

@@ -10,6 +10,8 @@ final class MemorySettings: UserDefaults {
     private var values: [String: Any] = [:]
     override func set(_ value: Any?, forKey key: String) { values[key] = value }
     override func string(forKey key: String) -> String? { values[key] as? String }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
 }
 
 @MainActor @Suite final class AddCardsModelTests {
@@ -58,6 +60,30 @@ final class MemorySettings: UserDefaults {
         model.submit()
         await model.finishSubmitting()
         #expect(model.text == "99" && model.recent.count == 1)
+    }
+
+    @Test func setsThePricePaid() async throws {
+        let model = try await makeModel()
+        model.text = "lea 161"
+        model.submit()
+        await model.finishSubmitting()
+        #expect(!model.setPaid("a lot", for: model.recent[0]))
+        #expect(model.setPaid("12,50", for: model.recent[0]))
+        #expect(model.recent[0].details.paid?.cents == 1250)
+        #expect(model.message?.text.contains("paid") == true)
+
+        // Another copy costs the same, but the next card typed starts without a price.
+        model.repeatLast()
+        #expect(try CollectionStore(folder: folder).entries().map(\.quantity) == [2])
+        model.text = "lea 161"
+        model.submit()
+        await model.finishSubmitting()
+        #expect(model.recent[0].details.paid == nil)
+        #expect(try CollectionStore(folder: folder).entries().map(\.quantity) == [2, 1])
+        // Correcting something else keeps the price.
+        model.change(model.recent[1], to: { var new = model.recent[1].details; new.condition = "EX"; return new }())
+        #expect(model.recent[1].details.paid?.cents == 1250)
+        #expect(model.setPaid("", for: model.recent[1]) && model.recent[1].details.paid == nil)
     }
 
     @Test func locksSetsFromTextOrSelection() async throws {

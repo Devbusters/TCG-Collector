@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build dist/TCG-Collector-<version>.dmg.
+# Build dist/TCG-Collector-<version>.dmg, and the same app beside it to run without installing.
 # Usage: bash scripts/build-dmg.sh [version]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -45,6 +45,7 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 
+ditto "$app" "dist/$name.app"
 ln -s /Applications "$staging/Applications"
 hdiutil create -volname "$name" -srcfolder "$staging" -format UDZO -ov "$dmg"
-echo "Built $dmg"
+echo "Built $dmg and dist/$name.app"

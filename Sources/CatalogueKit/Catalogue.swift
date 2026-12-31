@@ -4,7 +4,8 @@ import GRDB
 /// The card data on this Mac, opened for reading. It never needs the network.
 public struct Catalogue: Sendable {
     public let info: CatalogueInfo
-    private let database: DatabaseQueue
+    let file: URL
+    let database: DatabaseQueue
 
     /// Returns nil if there's no catalogue at `url`, or one this version can't use.
     init?(url: URL) {
@@ -20,6 +21,7 @@ public struct Catalogue: Sendable {
                       printingCount: row["printing_count"], sourceDate: row["source_date"])
               })
         else { return nil }
+        file = url
         self.database = database
         self.info = info
     }
@@ -62,6 +64,40 @@ public struct Catalogue: Sendable {
         try await database.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM card_set ORDER BY released_at DESC, name")
                 .map { CardSet(code: $0["code"], name: $0["name"], releasedAt: $0["released_at"]) }
+        }
+    }
+
+    /// Every set, newest first, with how much of it these printings make up.
+    /// - Parameter owned: the source's IDs of the printings in the collection.
+    public func setProgress(owned: [String]) async throws -> [SetProgress] {
+        let list = String(decoding: try JSONEncoder().encode(owned), as: UTF8.self)
+        return try await database.read { db in
+            try Row.fetchAll(db, sql: """
+                WITH size AS (
+                    SELECT set_id, count(*) AS printings, count(DISTINCT card_id) AS cards
+                    FROM printing GROUP BY set_id
+                ), owned AS (
+                    SELECT set_id, count(DISTINCT printing.id) AS printings,
+                        count(DISTINCT card_id) AS cards
+                    FROM json_each(?) AS wanted
+                    JOIN printing ON printing.source = '\(CatalogueImporter.source)'
+                        AND printing.source_id = wanted.value
+                    GROUP BY set_id
+                )
+                SELECT card_set.code, card_set.name, card_set.released_at,
+                    size.printings, size.cards,
+                    coalesce(owned.printings, 0) AS owned_printings,
+                    coalesce(owned.cards, 0) AS owned_cards
+                FROM card_set
+                JOIN size ON size.set_id = card_set.id
+                LEFT JOIN owned ON owned.set_id = card_set.id
+                ORDER BY card_set.released_at DESC, card_set.name
+                """, arguments: [list]).map {
+                    SetProgress(
+                        set: CardSet(code: $0["code"], name: $0["name"], releasedAt: $0["released_at"]),
+                        printings: $0["printings"], ownedPrintings: $0["owned_printings"],
+                        cards: $0["cards"], ownedCards: $0["owned_cards"])
+                }
         }
     }
 
@@ -117,7 +153,7 @@ public struct Catalogue: Sendable {
         }
     }
 
-    private static let columns = """
+    static let columns = """
         SELECT printing.*, card.source_id AS card_source_id, card.name AS card_name,
             card_set.code AS set_code, card_set.name AS set_name
         """
@@ -221,7 +257,7 @@ public struct Catalogue: Sendable {
         return words.isEmpty ? nil : words.map { "\"\($0)\"*" }.joined(separator: " ")
     }
 
-    private static func printing(_ row: Row) -> Printing {
+    static func printing(_ row: Row) -> Printing {
         let finishes: String = row["finishes"]
         let images: String = row["images"]
         return Printing(

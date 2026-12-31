@@ -4,21 +4,42 @@ import SwiftUI
 
 struct CollectionView: View {
     @Bindable var model: CollectionModel
+    var sets: SetsModel
     var addCards: () -> Void
+    var importCards: () -> Void
     var showDetails: (Printing) -> Void
 
     var body: some View {
+        if model.layout == .sets {
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    LayoutPicker(model: model)
+                }
+                .padding()
+                SetsView(model: sets, showDetails: showDetails)
+            }
+        } else {
+            cards
+        }
+    }
+
+    private var cards: some View {
         HSplitView {
             VStack(spacing: 0) {
                 CollectionBar(model: model)
                 Divider()
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                Text(summary)
-                    .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.formatted(date: .long, time: .omitted)). They don't allow for condition or language.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(8)
+                HStack {
+                    Text(summary)
+                        .help("Prices are estimates from Scryfall, \(model.catalogue.info.sourceDate.dayText). They don't allow for condition or language.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if model.layout == .images { CardSizeSlider(session: model.session) }
+                }
+                .padding(8)
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
             CollectionInspector(model: model, showDetails: showDetails)
@@ -36,6 +57,7 @@ struct CollectionView: View {
                 Label("Your collection is empty", systemImage: "rectangle.stack")
             } actions: {
                 Button("Add Cards", action: addCards)
+                Button("Import from CSV…", action: importCards)
             }
         } else if model.visible.isEmpty {
             ContentUnavailableView {
@@ -43,7 +65,7 @@ struct CollectionView: View {
             } actions: {
                 Button("Show All Cards") { model.showAll() }
             }
-        } else if model.showsTable {
+        } else if model.layout == .table {
             CollectionTable(model: model, showDetails: showDetails)
         } else {
             CollectionGrid(model: model, showDetails: showDetails)
@@ -57,9 +79,28 @@ struct CollectionView: View {
             let value = "\(cards), worth \(model.session.currency.format(totals.value) as String)"
             return totals.unpriced == 0 ? value : "\(value) plus \(totals.unpriced.formatted()) without a price"
         }
-        return model.isFiltered
+        let shown = model.isFiltered ? model.visibleTotals : model.totals
+        let change = shown.change.map {
+            " \($0.text) since you bought them, counting \(shown.compared.formatted()) of \(shown.cards.formatted())."
+        } ?? ""
+        return (model.isFiltered
             ? "Showing \(describe(model.visibleTotals)). The whole collection is \(describe(model.totals))."
-            : describe(model.totals) + "."
+            : describe(model.totals) + ".") + change
+    }
+}
+
+private struct LayoutPicker: View {
+    @Bindable var model: CollectionModel
+
+    var body: some View {
+        Picker("View", selection: $model.layout) {
+            Text("Images").tag(CollectionModel.Layout.images)
+            Text("Table").tag(CollectionModel.Layout.table)
+            Text("Sets").tag(CollectionModel.Layout.sets)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 
@@ -79,14 +120,7 @@ private struct CollectionBar: View {
                     .pickerStyle(.inline)
                 }
                 .fixedSize()
-                Picker("View", selection: $model.showsTable) {
-                    Label("Images", systemImage: "square.grid.2x2").tag(false)
-                    Label("Table", systemImage: "list.bullet").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelStyle(.iconOnly)
-                .labelsHidden()
-                .fixedSize()
+                LayoutPicker(model: model)
             }
             HStack {
                 filter("Set", $model.filters.setCode, model.ownedSets.map { ($0.code, $0.name) })
@@ -120,6 +154,7 @@ private struct CollectionBar: View {
         case condition = "Condition"
         case quantity = "Quantity"
         case price = "Price"
+        case change = "Gain Since Bought"
         var id: Self { self }
 
         var order: KeyPathComparator<CollectionItem> {
@@ -131,6 +166,7 @@ private struct CollectionBar: View {
             case .condition: KeyPathComparator(\.conditionRank)
             case .quantity: KeyPathComparator(\.quantity, order: .reverse)
             case .price: KeyPathComparator(\.priceRank, order: .reverse)
+            case .change: KeyPathComparator(\.changeRank, order: .reverse)
             }
         }
     }
@@ -165,6 +201,15 @@ private struct CollectionTable: View {
                     .foregroundStyle(item.price == nil ? .secondary : .primary)
             }
             .width(min: 60, ideal: 80)
+            TableColumn("Change", value: \.changeRank) { item in
+                if let change = item.change {
+                    PriceChangeLabel(change: change)
+                } else if let paid = item.entry.details.paid {
+                    Text("Paid \((Currency(rawValue: paid.currency) ?? .euro).format(paid.cents) as String)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .width(min: 90, ideal: 150)
             TableColumn("Condition", value: \.conditionRank) {
                 Text(model.game.name(ofCondition: $0.entry.details.condition))
             }
@@ -174,9 +219,9 @@ private struct CollectionTable: View {
             TableColumn("Rarity", value: \.rarityRank) { Text($0.card?.printing.rarity.capitalized ?? "") }
                 .width(min: 60, ideal: 80)
             TableColumn("Added", value: \.addedAt) {
-                Text($0.addedAt, format: .dateTime.day().month().year())
+                Text($0.addedAt.dayText)
             }
-            .width(min: 80, ideal: 100)
+            .width(min: 80, ideal: 120)
         }
         .contextMenu(forSelectionType: Int64.self) { ids in
             if let printing = printing(ids) {
@@ -199,7 +244,7 @@ private struct CollectionGrid: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)], spacing: 12) {
+            LazyVGrid(columns: CardSize.columns(model.session.cardWidth), spacing: CardSize.spacing) {
                 ForEach(model.visible) { item in
                     CollectionCell(model: model, item: item, isSelected: model.selection.contains(item.id)) {
                         if let printing = item.card?.printing { showDetails(printing) }
@@ -208,6 +253,7 @@ private struct CollectionGrid: View {
             }
             .padding(12)
         }
+        .keepsPlace(among: { model.visible.map(\.id) }, cardWidth: model.session.cardWidth)
         // Behind the cards, so clicking between them clears the selection.
         .background { Color.clear.contentShape(.rect).onTapGesture { model.selection = [] } }
         .focusable()
@@ -228,7 +274,7 @@ private struct CollectionCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            EntryImage(item: item)
+            EntryImage(item: item, isLarge: CardSize.needsLargeImages(model.session.cardWidth))
             Text(item.name).font(.callout).lineLimit(1)
             HStack {
                 Text("\(item.entry.card.setCode.uppercased()) \(item.entry.card.collectorNumber)")
@@ -239,9 +285,14 @@ private struct CollectionCell: View {
             Text([model.game.name(ofCondition: item.entry.details.condition), item.language, item.finish]
                 .joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(model.session.currency.format(item.price))
-                .font(.caption).monospacedDigit()
-                .foregroundStyle(item.price == nil ? .secondary : .primary)
+            HStack {
+                Text(model.session.currency.format(item.price))
+                    .monospacedDigit()
+                    .foregroundStyle(item.price == nil ? .secondary : .primary)
+                Spacer()
+                if let change = item.change { PriceChangeLabel(change: change, isShort: true) }
+            }
+            .font(.caption)
         }
         .padding(6)
         .background(isSelected ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),
@@ -266,10 +317,11 @@ private struct CollectionCell: View {
 
 struct EntryImage: View {
     var item: CollectionItem
+    var isLarge = false
 
     var body: some View {
         if let printing = item.card?.printing {
-            CardImage(printing: printing)
+            CardImage(printing: printing, isLarge: isLarge)
         } else {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(.quaternary)

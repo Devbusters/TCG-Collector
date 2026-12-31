@@ -64,6 +64,17 @@ public struct CardSet: Identifiable, Sendable, Equatable {
     public var id: String { code }
 }
 
+/// How much of a set is in a collection. Copies and finishes of one printing count once.
+public struct SetProgress: Identifiable, Sendable, Equatable {
+    public var set: CardSet
+    public var printings: Int
+    public var ownedPrintings: Int
+    /// Different cards, however many printings of each the set has.
+    public var cards: Int
+    public var ownedCards: Int
+    public var id: String { self.set.code }
+}
+
 public struct CatalogueInfo: Sendable, Equatable {
     public var printingCount: Int
     /// When Scryfall produced the data, which is also the date of the prices.

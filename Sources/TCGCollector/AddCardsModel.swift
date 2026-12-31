@@ -23,8 +23,8 @@ final class AddCardsModel {
         var setCode: String?
     }
 
-    let catalogue: Catalogue
-    let sets: [CardSet]
+    private(set) var catalogue: Catalogue
+    private(set) var sets: [CardSet]
     let session: CollectionSession
     var game: Game { session.game }
 
@@ -54,6 +54,8 @@ final class AddCardsModel {
 
     private(set) var recent: [Addition] = []
     private(set) var message: Message?
+    /// The added card whose price is being typed, if any.
+    var pricing: UUID?
 
     private let settings: UserDefaults
     /// The query that `results` and `selection` belong to.
@@ -84,6 +86,19 @@ final class AddCardsModel {
             language: saved("language", game.languages, "en"))
         lockedSet = sets.first { $0.code == settings.string(forKey: "lockedSet") }
         search()
+    }
+
+    /// Switches to a newer catalogue. Cards already found stay as they are, so a selection made
+    /// just before Return can't move to another card.
+    func use(_ new: Catalogue, sets: [CardSet]) {
+        catalogue = new
+        self.sets = sets
+        untyped = nil
+        if let set = sets.first(where: { $0.code == lockedSet?.code }), set != lockedSet {
+            lockedSet = set
+        } else if query.text.isEmpty, selection == nil {
+            search()
+        }
     }
 
     private func saveDefaults() {
@@ -300,9 +315,28 @@ final class AddCardsModel {
         change(last, to: details)
     }
 
+    /// Saves what was paid, in the currency prices are shown in. Empty text removes it.
+    /// - Returns: false if the text isn't an amount.
+    func setPaid(_ text: String, for addition: Addition) -> Bool {
+        let isEmpty = text.trimmingCharacters(in: .whitespaces).isEmpty
+        let cents = Currency.cents(from: text)
+        guard isEmpty || cents != nil else { return false }
+        var details = addition.details
+        details.paid = cents.map { Paid(cents: $0, currency: session.currency.rawValue) }
+        change(addition, to: details)
+        return true
+    }
+
+    func paid(_ details: CopyDetails) -> String? {
+        details.paid.flatMap { paid in
+            Currency(rawValue: paid.currency).map { "paid \($0.format(paid.cents) as String)" }
+        }
+    }
+
     func describe(_ details: CopyDetails) -> String {
-        [game.name(ofCondition: details.condition), game.name(ofLanguage: details.language),
-         game.name(ofFinish: details.finish)].joined(separator: ", ")
+        ([game.name(ofCondition: details.condition), game.name(ofLanguage: details.language),
+          game.name(ofFinish: details.finish)] + [paid(details)].compactMap { $0 })
+            .joined(separator: ", ")
     }
 
     func finish(after current: String, in available: [String]) -> String {

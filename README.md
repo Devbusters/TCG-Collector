@@ -1,6 +1,6 @@
 # TCG Collector
 
-A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter and edit it, and see what it's worth.
+A native macOS app for cataloguing trading card game collections, starting with Magic: The Gathering. It's at an early stage: you can download the card catalogue and add cards to your collection, then search, sort, filter, edit, import and export it, and see what it's worth.
 
 ## Build
 
@@ -8,7 +8,7 @@ Needs macOS 15 or later and Swift 6 (Xcode or its command line tools).
 
 - Run it: `swift run`
 - Test it: `bash scripts/test.sh`
-- Build the DMG into `dist/`: `bash scripts/build-dmg.sh 0.1.0`
+- Build the DMG into `dist/`, with the app beside it to try without installing: `bash scripts/build-dmg.sh 0.1.0`
 
 The icon is drawn by `scripts/make-icon.swift`. After changing it, run `swift scripts/make-icon.swift` to update `Resources/AppIcon.icns`.
 
@@ -20,15 +20,43 @@ TCG Collector isn't produced or endorsed by Scryfall or Wizards of the Coast.
 
 Prices are Scryfall's daily estimates, saved with the catalogue. They come from Cardmarket and TCGplayer, and don't allow for condition or language.
 
+⌘U gets the latest cards and prices. The app offers an update when they're over a week old, and Settings can turn on a daily one. Your collection isn't touched.
+
+## Price history
+
+Each update also adds that day's prices, for every card, to `prices.sqlite` in the same folder. Unlike the catalogue, **it can't be downloaded again**, so keep it. Scryfall only gives today's prices, so days without an update stay missing.
+
+Only changes are saved, and nothing is deleted. Expect it to grow by about 200 MB for a year of daily updates. The format is described in `Sources/CatalogueKit/PriceHistory.swift`.
+
+Card details show this as a chart, one finish at a time, with a dashed line for what you paid. Days that weren't recorded are left as gaps, so a daily update gives the best chart. It needs at least two recorded days.
+
 ## Your collection
 
-Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Card images are in `Images` and are downloaded again if deleted.
+Your cards are in `~/Library/Application Support/TCG Collector/collection.sqlite`. The app copies it to the `Backups` folder beside it on each day it changes, and keeps the last 30 copies. Before a new version changes how the collection is stored, it also saves a `before-upgrade` copy there, which it never deletes. Earlier versions can't open an upgraded collection. To go back to one, quit the app and put the copy in place of `collection.sqlite`, with that name. Card images are in `Images` and are downloaded again if deleted.
+
+## Import
+
+⇧⌘I imports a CSV file from ManaBox, Moxfield, this app, or another app with similar columns. Cards are found by Scryfall ID, then set and number, then set and name. A preview lists every line that can't be imported and why, and nothing is saved until you confirm.
+
+If there are already cards in the app, it asks whether to keep or replace them. It first saves a `before-import` copy in `Backups`, which it never deletes. ⌘Z undoes the whole import until you quit.
+
+American conditions become the nearest one on Cardmarket's scale: Lightly Played is Excellent, Moderately Played is Good, Heavily Played is Played and Damaged is Poor. ManaBox binders aren't kept. A ManaBox `.backup` file can't be read, so export a CSV instead.
+
+## Price paid
+
+You can record what you paid for a card, on the All Cards screen or in the collection's side panel. An arrow then shows how that compares with today's price, in the currency you paid in. Copies bought at different prices are separate entries.
+
+## Sets
+
+**Collection > Sets** shows how much of each set you have. It counts every printing, including showcase and borderless versions; **Unique cards only** counts each different card once. Foil and nonfoil copies of a printing count as one. Every set is listed unless you hide the ones you have no cards from.
+
+Inside a set, **List Missing Cards** shows what they cost and copies them as text for Cardmarket's "Add Deck List" or CardTrader's "Paste Text". Check the result there: neither site can be relied on to match every version.
 
 ## Keyboard
 
-⌘N shows the add screen and ⌘B the collection. ⌘I shows the selected card's details. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
+⌘N shows All Cards, where you add them, and ⌘B the collection. ⌘I shows the selected card's details. ⌘U gets the latest prices, ⌘E exports the collection as a CSV file, ⇧⌘I imports one, and ⌘, opens Settings. ⌘+ and ⌘- make cards bigger or smaller, like the slider below them, and ⌘0 puts them back. On the collection screen, ⌘A selects every card shown, and ⌘Z undoes the last change.
 
-On the add screen:
+On the All Cards screen:
 
 | Keys | What they do |
 |---|---|
@@ -39,6 +67,7 @@ On the add screen:
 | ⌘1 to ⌘7 | condition for new cards, Mint to Poor |
 | ⌘F, ⌘G | next finish, next language for new cards |
 | ⌥ with any of those ⌘ number, F or G keys | correct the last card instead |
+| ⌥⌘P | set the price paid for the last card |
 | ⌘D | add another copy of the last card |
 | ⌘Z | undo the last card |
 

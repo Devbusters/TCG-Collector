@@ -7,20 +7,25 @@ import Observation
 @MainActor @Observable
 final class Workspace {
     enum Screen: String, CaseIterable, Identifiable {
-        case add = "Add Cards"
+        case add = "All Cards"
         case collection = "Collection"
         var id: Self { self }
     }
 
     var screen = Screen.add {
-        didSet { if screen != oldValue { collection.commitNotes() } }
+        didSet { if screen != oldValue { collection.commitDrafts() } }
     }
     let session: CollectionSession
     let addCards: AddCardsModel
     let collection: CollectionModel
+    let sets: SetsModel
     /// The card whose details are open, if any.
     var detail: CardDetailModel?
-    private let catalogue: Catalogue
+    /// The file being imported, if any.
+    var importing: ImportModel?
+    private(set) var catalogue: Catalogue
+    /// Nil until prices are being recorded.
+    var history: PriceHistory?
 
     init(
         catalogue: Catalogue, store: CollectionStore, sets: [CardSet],
@@ -31,27 +36,52 @@ final class Workspace {
         addCards = AddCardsModel(
             catalogue: catalogue, session: session, sets: sets, settings: settings)
         collection = CollectionModel(catalogue: catalogue, session: session)
+        self.sets = SetsModel(catalogue: catalogue, session: session, settings: settings)
+    }
+
+    /// Moves every screen to a newer catalogue, without losing what's typed or selected.
+    func use(_ new: Catalogue) async throws {
+        let newSets = try await new.sets()
+        try await collection.use(new)
+        addCards.use(new, sets: newSets)
+        sets.use(new)
+        catalogue = new
     }
 
     func showDetails(of printing: Printing) {
-        collection.commitNotes()
-        detail = CardDetailModel(printing: printing, catalogue: catalogue, session: session)
+        collection.commitDrafts()
+        detail = CardDetailModel(
+            printing: printing, catalogue: catalogue, history: history, session: session)
     }
 
     /// Opens the details of the selected card on either screen.
     func showSelectedDetails() {
-        let printing = screen == .add
-            ? addCards.selectedPrinting : collection.selected.first?.card?.printing
+        let printing = switch screen {
+        case .add: addCards.selectedPrinting
+        case .collection where collection.layout == .sets: sets.selectedPrinting
+        case .collection: collection.selected.first?.card?.printing
+        }
         if let printing { showDetails(of: printing) }
     }
 
+    /// Shows what importing a file would do.
+    func startImport(of file: URL) {
+        screen = .collection // where the cards will be, and where the import can be undone
+        collection.commitDrafts()
+        importing = ImportModel(file: file, catalogue: catalogue, collection: collection)
+    }
+
     func undo() {
-        if screen == .add { addCards.undoLast() } else { collection.undo() }
+        switch screen {
+        case .add: addCards.undoLast()
+        case .collection where collection.layout == .sets: return // nothing changes there
+        case .collection: collection.undo()
+        }
         addCards.refreshRecent()
     }
 
     func prepareToQuit() {
-        collection.commitNotes()
+        collection.commitDrafts()
         session.backUpNow()
     }
 }

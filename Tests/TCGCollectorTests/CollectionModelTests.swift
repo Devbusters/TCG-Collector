@@ -144,6 +144,64 @@ import Testing
         #expect(Currency.dollar.format(nil) == "No price")
     }
 
+    @Test func comparesPricesWithWhatWasPaid() async throws {
+        let workspace = try await makeWorkspace(["lea 161", "lea 161", "isd 51"])
+        let model = workspace.collection
+        workspace.screen = .collection
+        let bolt = try #require(model.items.first { $0.name == "Lightning Bolt" })
+        #expect(model.totals.change == nil && model.paidText.isEmpty)
+
+        // One copy cost 300, which parts it from the other.
+        model.select(bolt, .only)
+        model.draftPaid("300", copies: 1)
+        #expect(model.paidText == "300" && model.items.count == 2)
+        model.commitDrafts()
+        let paid = try #require(model.items.first { $0.entry.details.paid != nil })
+        #expect(paid.change == PriceChange(paid: 30000, now: 37546, currency: .euro))
+        #expect(paid.change?.cents == 7546 && paid.change?.text.hasPrefix("Up") == true)
+        #expect(paid.change?.text.contains("25") == true)
+
+        // A card without a price today has nothing to compare.
+        let delver = try #require(model.items.first { $0.name != "Lightning Bolt" })
+        model.select(delver, .only)
+        model.draftPaid("2,5")
+        model.select(paid, .only) // moving on saves it
+        #expect(model.items.first { $0.id == delver.id }?.entry.details.paid == Paid(cents: 250, currency: "EUR"))
+        #expect(model.items.first { $0.id == delver.id }?.change == nil)
+        #expect(model.totals.change?.cents == 7546 && model.totals.compared == 1)
+
+        // Euros paid are still compared with euros when dollars are shown.
+        workspace.session.currency = .dollar
+        await model.refresh()
+        #expect(model.items.first { $0.id == paid.id }?.change?.cents == 7546)
+        #expect(model.totals.change == nil && model.paidCurrency == .euro)
+
+        model.draftPaid("lots")
+        model.commitDrafts()
+        #expect(model.message?.isProblem == true)
+        #expect(model.items.first { $0.id == paid.id }?.entry.details.paid?.cents == 30000)
+
+        model.draftPaid("")
+        workspace.undo() // saves what's being typed, then undoes that
+        #expect(model.items.first { $0.id == paid.id }?.entry.details.paid?.cents == 30000)
+        model.selectAll()
+        #expect(model.paidIsMixed && model.paidText.isEmpty)
+        model.commitDrafts() // nothing typed, so nothing changes
+        #expect(model.items.compactMap(\.entry.details.paid).count == 2)
+    }
+
+    @Test func readsTypedAmounts() {
+        for (text, cents) in [("2.50", 250), ("2,5", 250), (" 3 ", 300), ("0", 0), ("4.", 400)] {
+            #expect(Currency.cents(from: text) == cents, "\(text)")
+        }
+        for text in ["", "abc", "-1", "1.234,50", "2.505", "€2"] {
+            #expect(Currency.cents(from: text) == nil, "\(text)")
+        }
+        #expect(Currency.cents(from: Currency.typed(123_456)) == 123_456)
+        #expect(!PriceChange(paid: 0, now: 100, currency: .euro).amount.contains("%"))
+        #expect(PriceChange(paid: 200, now: 100, currency: .euro).text.hasPrefix("Down"))
+    }
+
     @Test func showsDetailsOfTheSelectedCard() async throws {
         let workspace = try await makeWorkspace(["lea 161"])
         workspace.showSelectedDetails()
@@ -159,6 +217,37 @@ import Testing
         detail.selection = "m10-146"
         #expect(detail.printing.setCode == "m10" && detail.entries.isEmpty)
         #expect(detail.current.map(detail.priceSummary) == "No price")
+    }
+
+    @Test func updatingTheCatalogueLeavesTheCollectionAlone() async throws {
+        let workspace = try await makeWorkspace(["lea 161", "isd 51"])
+        let (model, adding) = (workspace.collection, workspace.addCards)
+        let bolt = try #require(model.items.first { $0.name == "Lightning Bolt" })
+        model.select(bolt, .only)
+        model.draftNotes("half typed", for: bolt)
+        adding.text = "lightning"
+        while !adding.showsCurrentResults { try await Task.sleep(for: .milliseconds(5)) }
+        adding.moveSelection(by: 1)
+        let picked = adding.selectedPrinting
+        let before = try workspace.session.entries()
+
+        // The new file has another price for the Bolt, one more card and no Delver.
+        var cards = SampleCards.cards.filter { !$0.contains("Delver") }
+            .map { $0.replacing("375.46", with: "400.00") }
+        cards.append(SampleCards.cards[2].replacing("rav", with: "new"))
+        let download = folder.appending(path: "newer.gz")
+        try SampleCards.write(cards, to: download)
+        let newer = try await CatalogueStore(folder: folder).replace(with: download, sourceDate: .now)
+        try await workspace.use(newer)
+
+        #expect(try workspace.session.entries() == before)
+        #expect(model.items.map(\.name).sorted() == before.map(\.card.name).sorted())
+        #expect(model.items.first { $0.name == "Lightning Bolt" }?.price == 40000)
+        #expect(model.items.first { $0.name != "Lightning Bolt" }?.card == nil)
+        #expect(model.selection == [bolt.id] && model.notes(for: bolt) == "half typed")
+        #expect(adding.text == "lightning" && adding.selectedPrinting == picked)
+        #expect(adding.sets.contains { $0.code == "new" })
+        #expect(try await adding.catalogue.search("new 213").firstIsMatch)
     }
 
     @Test func addScreenFollowsCollectionChanges() async throws {

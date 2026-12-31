@@ -13,10 +13,18 @@ final class CardDetailModel: Identifiable {
     /// The ID of the printing being looked at.
     var selection: String?
 
+    /// The finish picked for the price chart, if any.
+    var chartFinish: String?
+
     private let start: Printing
     private let catalogue: Catalogue
+    private let history: PriceHistory?
+    private var recorded: (printing: String, days: [Date], series: [PriceHistory.Series])?
 
-    init(printing: Printing, catalogue: Catalogue, session: CollectionSession) {
+    init(
+        printing: Printing, catalogue: Catalogue, history: PriceHistory?, session: CollectionSession
+    ) {
+        self.history = history
         start = printing
         selection = printing.id
         priceDate = catalogue.info.sourceDate
@@ -46,19 +54,35 @@ final class CardDetailModel: Identifiable {
     /// The copies owned of the printing being looked at.
     var entries: [CollectionEntry] {
         _ = session.revision // so the view updates when the collection does
-        return ((try? session.entries()) ?? []).filter {
-            $0.card.source == session.source && $0.card.sourceID == printing.id
+        return (try? session.entries(ofPrinting: printing.id)) ?? []
+    }
+
+    /// Reads the recorded prices of the printing being looked at.
+    func loadHistory() async {
+        let id = printing.id
+        guard let history, recorded?.printing != id,
+              let days = try? await history.recordedDays(),
+              let series = try? await history.series(ofPrinting: id), id == printing.id
+        else { return }
+        recorded = (id, days, series)
+    }
+
+    /// Nil until it's read.
+    var chart: PriceChart? {
+        guard let recorded, recorded.printing == printing.id else { return nil }
+        let currency = session.currency.rawValue
+        var paid: [PriceChart.Line] = []
+        for entry in entries where entry.details.paid?.currency == currency {
+            let line = PriceChart.Line(finish: entry.details.finish, cents: entry.details.paid!.cents)
+            if !paid.contains(line) { paid.append(line) }
         }
+        return PriceChart(series: recorded.series, days: recorded.days, paid: paid,
+                          currency: currency, game: session.game)
     }
 
     /// The price of the first finish that has one, to compare printings by.
     func priceSummary(_ card: CataloguedCard) -> String {
-        for finish in session.game.finishes where card.printing.finishes.contains(finish.id) {
-            if let cents = card.price(finish: finish.id, currency: session.currency.rawValue) {
-                let price = session.currency.format(cents) as String
-                return finish.id == "nonfoil" ? price : "\(price) \(finish.name.lowercased())"
-            }
-        }
-        return "No price"
+        card.firstPrice(game: session.game, currency: session.currency)?
+            .text(game: session.game, currency: session.currency) ?? "No price"
     }
 }

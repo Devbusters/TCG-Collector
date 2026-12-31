@@ -16,7 +16,7 @@ struct ContentView: View {
             case .updating(let progress):
                 DownloadProgress(progress: progress)
             case .ready(let workspace):
-                WorkspaceView(workspace: workspace)
+                WorkspaceView(app: model, workspace: workspace)
                     .environment(\.imageStore, model.images)
             case .failed(let message):
                 ContentUnavailableView(
@@ -26,7 +26,10 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 800, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
-        .task { await model.start() }
+        .task {
+            await model.start()
+            await model.keepUpToDate()
+        }
     }
 }
 

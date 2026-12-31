@@ -1,3 +1,4 @@
+import AppKit
 import CollectionKit
 import Foundation
 import Observation
@@ -17,6 +18,15 @@ final class CollectionSession {
     /// What prices are shown in.
     var currency: Currency { didSet { settings.set(currency.rawValue, forKey: "currency") } }
 
+    /// How wide cards are in every grid, at least.
+    var cardWidth: Double {
+        didSet { settings.set(String(cardWidth), forKey: "cardWidth") }
+    }
+
+    func zoom(by points: Double) {
+        cardWidth = min(max(cardWidth + points, CardSize.range.lowerBound), CardSize.range.upperBound)
+    }
+
     private let store: CollectionStore
     private let settings: UserDefaults
     private var backup: Task<Void, Never>?
@@ -25,10 +35,26 @@ final class CollectionSession {
         self.store = store
         self.settings = settings
         currency = settings.string(forKey: "currency").flatMap(Currency.init) ?? .euro
+        let width = settings.string(forKey: "cardWidth").flatMap(Double.init) ?? CardSize.usual
+        cardWidth = CardSize.range.contains(width) ? width : CardSize.usual
         owned = try store.quantities(game: game.id, source: source)
     }
 
+    var latestBackup: Date? { store.latestBackup }
+
+    func showBackups() {
+        let folder = store.backupFolder
+        let exists = FileManager.default.fileExists(atPath: folder.path)
+        NSWorkspace.shared.open(exists ? folder : folder.deletingLastPathComponent())
+    }
+
+    func csv() throws -> String { CollectionCSV.text(try store.entries(), game: game) }
+
     func entries() throws -> [CollectionEntry] { try store.entries() }
+
+    func entries(ofPrinting id: String) throws -> [CollectionEntry] {
+        try store.entries(game: game.id, source: source, sourceID: id)
+    }
 
     func save<Result>(_ change: (CollectionStore) throws -> Result) throws -> Result {
         let result = try change(store)
@@ -36,6 +62,17 @@ final class CollectionSession {
         scheduleBackup()
         owned = try store.quantities(game: game.id, source: source)
         return result
+    }
+
+    /// Adds many cards without holding up the window, after making a backup of its own.
+    func add(_ copies: [NewCopies], replacing: Bool) async throws -> CollectionEdit {
+        let store = store
+        let edit = try await Task.detached {
+            try store.backUpBeforeImport()
+            return try store.add(copies, replacing: replacing)
+        }.value
+        try save { _ in }
+        return edit
     }
 
     /// Backs up a few minutes after a change, so a long session makes one copy now and then.

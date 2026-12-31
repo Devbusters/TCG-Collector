@@ -18,10 +18,14 @@ struct AddCardsView: View {
                 Divider()
                 ResultsGrid(model: model, showDetails: showDetails)
                 Divider()
-                Text("\(model.catalogue.info.printingCount) printings. Card data from Scryfall, \(model.catalogue.info.sourceDate, format: .dateTime.day().month().year()).")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(8)
+                HStack {
+                    Text("\(model.catalogue.info.printingCount) printings. Card data from Scryfall, \(model.catalogue.info.sourceDate.dayText).")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    CardSizeSlider(session: model.session)
+                }
+                .padding(8)
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
             RecentList(model: model)
@@ -158,9 +162,6 @@ private struct ResultsGrid: View {
     var model: AddCardsModel
     var showDetails: (Printing) -> Void
 
-    private static let spacing: CGFloat = 12
-    private static let cardWidth: CGFloat = 150
-
     var body: some View {
         Group {
             if model.foundNothing {
@@ -174,13 +175,12 @@ private struct ResultsGrid: View {
 
     private var grid: some View {
         GeometryReader { geometry in
-            let width = geometry.size.width - 2 * Self.spacing
-            let columns = max(1, Int((width + Self.spacing) / (Self.cardWidth + Self.spacing)))
+            let columns = CardSize.count(model.session.cardWidth, in: geometry.size.width)
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVGrid(
-                        columns: Array(repeating: GridItem(spacing: Self.spacing, alignment: .top), count: columns),
-                        spacing: Self.spacing
+                        columns: CardSize.columns(model.session.cardWidth, count: columns),
+                        spacing: CardSize.spacing
                     ) {
                         ForEach(Array(model.results.enumerated()), id: \.element.id) { index, printing in
                             ResultCell(model: model, printing: printing, isSelected: index == model.selection)
@@ -190,8 +190,9 @@ private struct ResultsGrid: View {
                                 }
                         }
                     }
-                    .padding(Self.spacing)
+                    .padding(CardSize.spacing)
                 }
+                .keepsPlace(among: { model.results.map(\.id) }, cardWidth: model.session.cardWidth)
                 .onChange(of: model.selection) {
                     if let selection = model.selection, model.results.indices.contains(selection) {
                         scroll.scrollTo(model.results[selection].id)
@@ -214,16 +215,18 @@ private struct ResultCell: View {
     var body: some View {
         let owned = model.owned[printing.id] ?? 0
         VStack(alignment: .leading, spacing: 4) {
-            // Cards not owned are faded, not turned grey, because Scryfall doesn't allow
-            // desaturating card images. The selected card stays clear so it can be checked.
-            CardImage(printing: printing).opacity(owned > 0 || isSelected ? 1 : 0.35)
+            CardImage(printing: printing, isLarge: CardSize.needsLargeImages(model.session.cardWidth))
             Text(printing.name).font(.callout).lineLimit(1)
             Text("\(model.label(printing)), \(String(printing.releasedAt.prefix(4)))")
                 .font(.caption).monospacedDigit()
             Text(printing.setName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(owned > 0 ? "\(owned) owned" : "Not owned")
-                .font(.caption.weight(owned > 0 ? .semibold : .regular))
-                .foregroundStyle(owned > 0 ? .primary : .secondary)
+            HStack(spacing: 3) {
+                if owned > 0 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                Text(owned > 0 ? "\(owned) owned" : "Not owned")
+                    .fontWeight(owned > 0 ? .semibold : .regular)
+                    .foregroundStyle(owned > 0 ? .primary : .secondary)
+            }
+            .font(.caption)
         }
         .padding(6)
         .background(isSelected ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),
@@ -269,7 +272,7 @@ private struct RecentList: View {
 }
 
 private struct RecentRow: View {
-    var model: AddCardsModel
+    @Bindable var model: AddCardsModel
     var addition: Addition
 
     var body: some View {
@@ -281,6 +284,19 @@ private struct RecentRow: View {
                 Text(model.describe(addition.details)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            Button {
+                model.pricing = addition.id
+            } label: {
+                Label("Set the price paid for \(addition.printing.name)", systemImage: "tag")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .help("Set the price paid (⌥⌘P for the last card)")
+            .popover(isPresented: Binding { model.pricing == addition.id } set: {
+                if !$0, model.pricing == addition.id { model.pricing = nil }
+            }) {
+                PaidPopover(model: model, addition: addition)
+            }
             Menu {
                 DetailPickers(game: model.game, finishes: addition.printing.finishes,
                               details: Binding { addition.details } set: { model.change(addition, to: $0) })
@@ -296,5 +312,41 @@ private struct RecentRow: View {
             .fixedSize()
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Asks what a card cost. Return saves it and goes back to typing cards.
+private struct PaidPopover: View {
+    var model: AddCardsModel
+    var addition: Addition
+    @State private var text = ""
+    @State private var isUnclear = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("Price paid for \(addition.printing.name)")
+            HStack {
+                TextField("Not set", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isFocused)
+                    .onSubmit(save)
+                Text(model.session.currency.symbol)
+                Button("Save", action: save)
+            }
+            if isUnclear { Text("Type an amount, like 2.50").font(.caption).foregroundStyle(.orange) }
+        }
+        .padding()
+        .frame(width: 260)
+        .onAppear {
+            if let paid = addition.details.paid, paid.currency == model.session.currency.rawValue {
+                text = Currency.typed(paid.cents)
+            }
+            isFocused = true
+        }
+    }
+
+    private func save() {
+        if model.setPaid(text, for: addition) { model.pricing = nil } else { isUnclear = true }
     }
 }

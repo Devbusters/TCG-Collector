@@ -18,16 +18,26 @@ public struct CatalogueStore: Sendable {
         Catalogue(url: file)
     }
 
-    /// Downloads today's cards and swaps them in. If anything fails, the current catalogue stays.
+    /// Downloads today's cards and prices and swaps them in. If anything fails, the current
+    /// catalogue stays.
+    /// - Parameter current: the date of the catalogue in use. If Scryfall has nothing newer, this
+    ///   returns nil without downloading the cards again.
     public func update(
         using scryfall: ScryfallClient,
+        ifNewerThan current: Date? = nil,
         progress: @escaping @Sendable (Progress) -> Void
-    ) async throws -> Catalogue {
+    ) async throws -> Catalogue? {
         progress(.downloading(fraction: 0))
         let bulk = try await scryfall.bulkFile()
+        guard Self.isNewer(bulk.updatedAt, than: current) else { return nil }
         let download = try await scryfall.download(bulk) { progress(.downloading(fraction: $0)) }
         defer { try? FileManager.default.removeItem(at: download) }
         return try await replace(with: download, sourceDate: bulk.updatedAt, progress: progress)
+    }
+
+    /// Dates are saved to the millisecond, so a tiny difference means the same file.
+    static func isNewer(_ date: Date, than current: Date?) -> Bool {
+        current.map { date.timeIntervalSince($0) > 1 } ?? true
     }
 
     @concurrent
